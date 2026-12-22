@@ -108,7 +108,7 @@ export async function closeMappings(page: Page) {
 
 export async function addCurvePoint(panel: Locator) {
   await panel.getByRole('button', { name: 'Mapping plot' }).press('Enter');
-  await panel.getByRole('menuitem', { name: 'Add point' }).click();
+  await expect(panel.getByRole('button', { name: /^Point 2,/ })).toBeFocused();
 }
 
 export async function smoothCurve(panel: Locator) {

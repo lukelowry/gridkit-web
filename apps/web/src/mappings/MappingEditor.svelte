@@ -118,16 +118,15 @@
   {/if}
 {/snippet}
 
-{#if series}
-  <div class="category-palette">{@render palette()}</div>
-  {@render signal()}
-{:else if categories}
-  {#if !text}<div class="category-palette">{@render palette()}</div>{/if}
-  {@render signal()}
-  <fieldset class="c-options">
-    <legend>Categories</legend>
-    <div class="categories"><CategoryColors map={categories} numeric={!text} onchange={map => write({ ...colormap!, colormap: map })} /></div>
-  </fieldset>
+{#if series || categories}
+  {#if !text}<div class="mapping-field"><span>Palette</span>{@render palette()}</div>{/if}
+  <div class="mapping-field"><span>Signal</span>{@render signal()}</div>
+  {#if categories}
+    <fieldset class="c-options">
+      <legend>Categories</legend>
+      <div class="categories"><CategoryColors map={categories} numeric={!text} onchange={map => write({ ...colormap!, colormap: map })} /></div>
+    </fieldset>
+  {/if}
 {:else}
   {#key row.reads[0]?.output + '/' + encoding.field}
     <CurveEditor {row} {signal} palette={colormap ? palette : undefined} curve={encoding.curve} {bounds} baseHz={session.plan.document.details.baseHz}
@@ -138,10 +137,12 @@
 {/if}
 
 <style>
-  .category-palette { width: min(14rem, 100%); justify-self: center; }
   .c-select { gap: var(--spacing-xs); }
   .c-select .swatch { width: min(20%, 56px); }
   .c-select span { flex: 1; }
+  @container mapping (max-width: 21rem) {
+    .c-select .swatch { width: var(--spacing-lg); }
+  }
   .categories { display: grid; gap: var(--spacing-xs); }
   .swatch { flex: none; width: 56px; }
 </style>

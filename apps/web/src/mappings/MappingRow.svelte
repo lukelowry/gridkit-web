@@ -37,7 +37,7 @@
       {#if hasScale(row)}
         <MappingEditor {active} {row} {signal} />
       {:else}
-        {@render signal()}
+        <div class="mapping-field"><span>Signal</span>{@render signal()}</div>
       {/if}
     </section>
   {/if}
@@ -46,7 +46,18 @@
 <style>
   details { min-width: 0; }
   summary { font: var(--type-control); }
-  details[open] > summary { font: var(--type-label); background: var(--color-surface-2); }
-  section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-sm) var(--spacing-md); }
-  select { justify-self: center; width: min(14rem, 100%); text-overflow: ellipsis; }
+  details[open] > summary { font: var(--type-label); }
+  details[open] { border-block: 1px solid var(--color-divider); }
+  :global(details[open]) + details[open] { border-top: 0; }
+  section {
+    --mapping-columns: 4.25rem minmax(0, 1fr) var(--control-height);
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-sm);
+    max-width: 34rem; margin-inline: auto; padding: var(--spacing-sm) var(--spacing-sm) var(--spacing-md);
+    container: mapping / inline-size;
+  }
+  section :global(.mapping-field) {
+    display: grid; grid-template-columns: var(--mapping-columns); gap: var(--spacing-sm); align-items: center;
+    font: var(--type-compact); color: var(--color-text-2);
+  }
+  select { width: 100%; text-overflow: ellipsis; }
 </style>

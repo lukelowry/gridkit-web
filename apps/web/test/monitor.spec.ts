@@ -83,7 +83,7 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
   await page.setViewportSize({ width: 1440, height: 900 });
   const panel = await openResults(page, edge), plot = panel.locator('canvas'), network = page.getByLabel('Network view', { exact: true });
   const readout = panel.getByLabel('Hovered series', { exact: true });
-  const controls = [panel.getByLabel('Current simulation time'), panel.getByRole('button', { name: 'Play', exact: true }), panel.getByRole('combobox', { name: 'Playback speed' })];
+  const controls = [panel.getByRole('slider', { name: 'Simulation time' }), panel.getByLabel('Current simulation time'), panel.getByRole('button', { name: 'Play', exact: true }), panel.getByRole('combobox', { name: 'Playback speed' })];
   const before = await Promise.all(controls.map(control => control.boundingBox()));
   const point = await drawnPoint(plot, edge ? 'red' : 'blue'), identity = edge ? 'Branch line-1' : 'Bus 2';
   await page.mouse.move(...point);
@@ -276,7 +276,7 @@ test('a Network rerun clears results immediately and draws only the new samples'
     await page.getByRole('menuitem', { name: 'Simulate fault', exact: true }).click();
     await firstRead;
     await expect(dock.locator('canvas')).toHaveAttribute('aria-busy', 'true');
-    await expect(clock).toContainText('Time 0.00');
+    await expect(clock).toHaveText(/^0\.00\b/);
     await expect(dock.getByRole('slider', { name: 'Simulation time' })).toBeDisabled();
     await drawnPoint(network, 'south', right);
   } finally { release(); }
@@ -294,10 +294,27 @@ test('the dock reserves space on the right and at the bottom', async ({ page }) 
   expect([dock.y, dock.y + dock.height]).toEqual([0, 900]);
   expect(header.x + header.width).toBe(dock.x);
   const tabs = page.getByRole('tablist', { name: 'Dock' });
+  const clock = panel.getByLabel('Current simulation time');
+  const signal = panel.getByRole('button', { name: /^Plot signal:/ });
+  const play = panel.getByRole('button', { name: 'Play', exact: true });
+  const slider = panel.getByRole('slider', { name: 'Simulation time' });
+  const speed = panel.getByRole('combobox', { name: 'Playback speed' });
   const aligned = async () => {
     const banner = await box(page.getByRole('banner'));
     const toolbar = await box(panel.locator('.dock-toolbar'));
     expect(toolbar.height).toBe(banner.height);
+    await expect(clock).toHaveText(/^\d+\.\d{2}\b/);
+    const [picker, time, start, rail, rate] = await Promise.all([box(signal), box(clock), box(play), box(slider), box(speed)]);
+    const middle = (rect: typeof dock) => rect.y + rect.height / 2;
+    expect(middle(time)).toBeCloseTo(middle(picker), 0);
+    expect(time.x).toBeGreaterThan(picker.x + picker.width);
+    const bounds = await box(panel);
+    expect(bounds.x + bounds.width - time.x - time.width).toBeLessThanOrEqual(16);
+    expect(middle(start)).toBeCloseTo(middle(rail), 0);
+    expect(middle(rate)).toBeCloseTo(middle(rail), 0);
+    expect(start.x + start.width).toBeLessThanOrEqual(rail.x);
+    expect(rail.x + rail.width).toBeLessThanOrEqual(rate.x);
+    expect(rail.y + rail.height).toBeCloseTo(bounds.y + bounds.height, 0);
     for (const tab of await tabs.getByRole('tab').all()) {
       const { y, height } = await box(tab);
       expect([y, height]).toEqual([toolbar.y, banner.height]);
@@ -313,6 +330,7 @@ test('the dock reserves space on the right and at the bottom', async ({ page }) 
   await panel.getByRole('menuitem', { name: 'Dock bottom' }).press('Enter');
   await expect(panel).toHaveClass(/bottom/);
   await aligned();
+  await expect(clock).toHaveText(/^\d+\.\d{2} \/ \d+\.\d{2} s$/);
   await expect(options).toBeFocused();
   await options.click();
   await panel.getByRole('menuitem', { name: 'Dock right' }).click();

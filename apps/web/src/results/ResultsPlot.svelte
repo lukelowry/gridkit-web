@@ -2,19 +2,18 @@
   import {
     channelLabel, controlsOf, derivedOutput, errorMessage, focusOf, leastSpan,
     measureUnit, mergeTheme, PlotElements, plotMarks, renderSignal, resolveControls, sameReference,
-    type Playhead, type PlotAxis,
-    type PlotData, type PlotViewport,
+    type Playhead, type PlotData, type PlotViewport,
   } from 'workspace';
   import { getAbortSignal, onMount } from 'svelte';
   import type { ElementRef } from 'formats';
+  import type { TimeRange } from 'solver';
   import { getSession, getWorkspace } from '../context.js';
   import { View, type Camera, type Hit, type Scene } from 'latkit';
   import { sampleFrame, sampleTime } from './sample.js';
   import { latkit, menuTarget } from '../ui/latkit.js';
   import { colorHex, themeColors } from '../ui/theme.js';
 
-  let { plot, pending, opening, playhead, onseek, onviewport, onaxis, onretry, ondetail }: {
-    ondetail: (detail: { label: string; value: string; at: string } | null) => void;
+  let { plot, pending, opening, playhead, onseek, onviewport, ontimerange, onretry }: {
     pending: boolean;
     plot: PlotData | undefined; playhead: Playhead;
     /** Where the view opens: where gestures last left the camera. */
@@ -25,8 +24,8 @@
     onseek: (time: number) => void;
     /** The camera a gesture left. */
     onviewport: (viewport: PlotViewport) => void;
-    /** Where the time axis is drawn, whenever it moves: a resize, a zoom, or wider value labels. A plot of `[x, y]` has none. */
-    onaxis: (axis: PlotAxis | null) => void;
+    /** The visible time window, including changes while the camera follows playback. */
+    ontimerange: (range: TimeRange | null) => void;
   } = $props();
   const workspace = getWorkspace(), session = getSession(), { notices, preferences } = workspace;
   const monitor = $derived(session.monitor);
@@ -54,20 +53,20 @@
     signal.throwIfAborted();
     if (target.y && framed && 'x' in framed) live.camera = { x: framed.x, y: [...target.y], follow: null };
   }
+  let reported: TimeRange | undefined;
   function report(live: View) {
-    const camera = live.camera, [start, , width] = live.area;
-    const [, endInset, , startInset] = live.insets;
-    if (plot?.x || !width || !('x' in camera)) return;
-    const [from, to] = camera.x, left = start - startInset, right = canvas.clientWidth - start - width - endInset;
-    if (natural?.from === from && natural.to === to && natural.left === left && natural.right === right) return;
-    onaxis(natural = { left, right, from, to });
+    const camera = live.camera;
+    if (plot?.x || !('x' in camera)) return;
+    const [from, to] = camera.x;
+    if (reported?.[0] === from && reported[1] === to) return;
+    reported = [from, to];
+    ontimerange(reported);
   }
   let appliedView: View | undefined;
   let appliedCamera: PlotViewport | undefined;
   export function focus() { canvas.focus({ preventScroll: true }); }
   const sources = $derived(plot ? [plot.source, plot.from] : []);
   const camera = $derived(plot?.camera);
-  let natural: PlotAxis | undefined;
   const quantity = $derived(plot?.y ?? plot?.x);
   const unit = $derived(plot && quantity ? measureUnit(quantity.unit, plot.basis) : '');
   const display = (output: string) => derivedOutput(output)?.label ?? output;
@@ -104,7 +103,7 @@
   const label = $derived(group ? group.label + (hit?.mark?.endsWith('/mean') ? ' (mean)' : hit?.mark?.endsWith('/least') ? ' (minimum)' : ' (maximum)')
     : hoveredChannel ? channelLabel(hoveredChannel) : '');
   const at = $derived(sampleTime(sample));
-  $effect(() => ondetail(label ? { label, value, at } : null));
+  let detailBelow = $state(false);
   const palette = $derived.by(() => {
     void preferences.theme; void preferences.contrast;
     return themeColors({ background: '--color-surface-1', grid: '--color-graph-grid', text: '--color-text-1', ticks: '--color-text-3',
@@ -178,6 +177,7 @@
           }),
           live.on('hovered', event => {
             hit = event.hit;
+            detailBelow = !!hit && event.trigger.point[1] < canvas.clientHeight / 2;
             onhover(elements?.channel(hit?.row ?? null)?.element ?? null);
             // The description is read when focus arrives; each step is said as it is taken.
             if (event.trigger.device === 'keyboard') notices.step(label ? [label, ...readings, at].filter(Boolean).join(', ') : '');
@@ -188,7 +188,6 @@
             const picked = row ? { data: row.data, table: row.table, id: row.ids[0]! } : null;
             workspace.chooseOnCanvas(elements?.channel(picked)?.element ?? null);
           }),
-          // A resize or wider value labels move where marks draw; a pan or a zoom moves the times.
           live.on('area', () => report(live!)),
           live.on('camera', next => {
             if (!('x' in next)) return;
@@ -212,7 +211,7 @@
         view = live;
       } catch (cause) { if (!disposed) error = errorMessage(cause); }
     })();
-    return () => { disposed = true; abort.abort(); onhover(null); ondetail(null); onaxis(null); observer.disconnect(); listeners.forEach(off => off()); live?.destroy(); };
+    return () => { disposed = true; abort.abort(); onhover(null); ontimerange(null); observer.disconnect(); listeners.forEach(off => off()); live?.destroy(); };
   });
   $effect(() => { if (view && view.scene !== scene) view.scene = scene; });
   // Keep the view and its axes mounted between runs. Only the marks and their data come and go.
@@ -265,9 +264,22 @@
   <span class="sr-only" id={inspectionId}>{inspection}</span>
   <canvas bind:this={canvas} tabindex={error ? -1 : 0} aria-busy={busy} aria-describedby={inspectionId} onblur={() => notices.step('')}
     aria-label={!plot || !quantity ? 'Simulation plot' : (plot.x ? `${yTitle} against ${xTitle}` : `${quantity.label} plot${unit ? ` (${unit})` : ''}, time in seconds`)}></canvas>
+  <output class={['trace-detail', { below: detailBelow }]} aria-label="Hovered series" aria-live="off" hidden={!label}>
+    {#if label}<bdi>{label}</bdi> <span>{value}</span> <span>{at}</span>{/if}
+  </output>
 </div>
 
 <style>
   .plot-canvas { position: relative; height: 100%; min-height: 0; }
   canvas { display: block; width: 100%; height: 100%; font: var(--type-caption); }
+  .trace-detail {
+    position: absolute; inset-block-start: var(--spacing-xs); inset-inline-end: var(--spacing-sm);
+    max-width: calc(100% - 2 * var(--spacing-sm)); padding: var(--spacing-2xs) var(--spacing-compact);
+    border-radius: var(--radius-sm); pointer-events: none; background: var(--color-surface-1);
+    font: var(--type-caption); font-variant-numeric: tabular-nums; color: var(--color-text-2);
+    text-align: end; overflow-wrap: anywhere;
+  }
+  .trace-detail.below { inset-block: auto var(--spacing-xs); }
+  .trace-detail bdi { color: var(--color-text-1); font-weight: var(--weight-emphasis); }
+  .trace-detail span:not(:empty) { margin-inline-start: var(--spacing-xs); }
 </style>

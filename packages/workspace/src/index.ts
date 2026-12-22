@@ -22,7 +22,7 @@ export { derivedOutput, type Derived } from 'solver';
 export { PlotElements } from './plot/inspection.js';
 export {
   individualLimit, traceScaleKey,
-  type MonitorOptions, type PlotAxis, type PlotData, type PlotViewport,
+  type MonitorOptions, type PlotData, type PlotViewport,
 } from './plot/plot.js';
 export { plotMarks } from './plot/marks.js';
 export { serveCase } from './case/worker.js';

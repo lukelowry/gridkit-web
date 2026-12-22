@@ -1002,7 +1002,7 @@ test('mappings expand inline and each dock section offers its own properties', a
   const panel = await editMapping(page, 'Bus', 'Radius');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('tablist', { name: 'Dock' }).getByRole('tab')).toHaveText(['Config', 'Results', 'Mappings']);
-  await expect(panel.locator('.ylabel')).toHaveCSS('writing-mode', 'vertical-rl');
+  await expect(panel.locator('.ytick')).toHaveText(['3px', '7.5px', '12px']);
   await expect(panel.locator('.xtick')).toHaveText(['1', '1.5', '2']);
   await expect(panel.getByRole('button', { name: /^(Add|Remove) point/ })).toHaveCount(0);
   await expect(panel.getByRole('combobox', { name: 'Extents' })).toHaveCount(0);
@@ -1043,11 +1043,10 @@ test('mappings expand inline and each dock section offers its own properties', a
   await expect(first).toHaveAccessibleName('Point 1, 1 → 3px');
   await first.press('ArrowLeft');
   await expect(first).toHaveAccessibleName('Point 1, 0.99 → 3px');
-  await first.press('Shift+F10');
-  await expect(panel.getByRole('menuitem', { name: 'Remove point' })).toBeDisabled();
-  await page.keyboard.press('Escape');
-  await point.click();
-  await panel.getByRole('menuitem', { name: 'Remove point' }).click();
+  await first.press('Delete');
+  await expect(panel.getByRole('button', { name: /^Point / })).toHaveCount(3);
+  await point.press('Delete');
+  await expect(first).toBeFocused();
   await expect(panel.getByRole('button', { name: /^Point / })).toHaveCount(2);
   const colorEditor = await editMapping(page, 'Bus', 'Color');
   await expect(panel).toBeVisible();
@@ -1084,6 +1083,44 @@ test('mappings expand inline and each dock section offers its own properties', a
   await customized(false);
 });
 
+test('a curve previews the nearest point, inserts and drags in one gesture, and deletes only interior points', async ({ page }) => {
+  await page.goto('./');
+  await openCase(page);
+  const editor = await editMapping(page, 'Bus', 'Color');
+  const plot = editor.getByRole('button', { name: 'Mapping plot' });
+  await plot.scrollIntoViewIfNeeded();
+  const box = (await plot.boundingBox())!;
+  const points = editor.getByRole('button', { name: /^Point / });
+  const ghost = editor.locator('.ghost');
+  const move = (x: number, y: number) => page.mouse.move(box.x + x * box.width, box.y + y * box.height);
+  await move(0.3, 0.15);
+  await expect(ghost).toHaveCount(0);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(points).toHaveCount(2);
+  await move(0.5, 0.5);
+  await expect(ghost).toBeVisible();
+  await expect(points).toHaveCount(2);
+  const preview = await editor.locator('.readout').innerText();
+  await page.mouse.down();
+  await expect(ghost).toHaveCount(0);
+  await expect(points).toHaveCount(3);
+  await expect(points.nth(1)).toHaveAccessibleName('Point 2, ' + preview);
+  await move(0.7, 0.28);
+  await page.mouse.up();
+  await expect(points.nth(1)).not.toHaveAccessibleName('Point 2, ' + preview);
+  await expect(editor.getByRole('menu')).toHaveCount(0);
+  await points.first().click({ button: 'right' });
+  await expect(points).toHaveCount(3);
+  await points.nth(1).click({ button: 'right' });
+  await expect(points).toHaveCount(2);
+  await expect(editor.getByRole('menu')).toHaveCount(0);
+  await move(0.25, 0.75);
+  await expect(ghost).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(ghost).toHaveCount(0);
+});
+
 test('branch width edits persist without signal modifiers', async ({ page, isMobile }) => {
   await page.goto('./');
   await openCase(page);
@@ -1095,8 +1132,8 @@ test('branch width edits persist without signal modifiers', async ({ page, isMob
   await signal.selectOption('params.R');
   const plot = dock.getByRole('button', { name: 'Mapping plot' });
   if (isMobile) await plot.tap();
-  else await plot.click({ button: 'right' });
-  await dock.getByRole('menuitem', { name: 'Add point' }).click();
+  else await plot.click();
+  await expect(dock.getByRole('button', { name: /^Point / })).toHaveCount(3);
   const point = dock.getByRole('button', { name: /^Point 2,/ });
   await point.press('ArrowDown');
   const name = await point.getAttribute('aria-label');
@@ -1194,7 +1231,7 @@ test('inline numeric mapping bounds rescale all points and reject an invalid ran
   await min.fill('-1');
   await max.focus();
   await expect(editor.getByRole('status')).toContainText('at least 0');
-  await expect(editor.locator('.ytick')).toHaveText(['3', '7.5', '12']);
+  await expect(editor.locator('.ytick')).toHaveText(['3px', '7.5px', '12px']);
   await min.fill('4');
   await max.fill('4');
   await min.focus();
@@ -1202,7 +1239,7 @@ test('inline numeric mapping bounds rescale all points and reject an invalid ran
   await max.fill('16');
   await max.press('Enter');
   await expect(editor.getByRole('status')).toHaveCount(0);
-  await expect(editor.locator('.ytick')).toHaveText(['4', '10', '16']);
+  await expect(editor.locator('.ytick')).toHaveText(['4px', '10px', '16px']);
   await expect(editor.getByRole('button', { name: /^Point 2,/ })).toHaveAccessibleName('Point 2, 1.5 → 10px');
   await expect(editor.locator('output')).toHaveCount(0);
   await closeMappings(page);

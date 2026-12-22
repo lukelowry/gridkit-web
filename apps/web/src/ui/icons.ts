@@ -70,8 +70,5 @@ export const glyphs = {
   mapping: ['M8 4.5 9.25 3.25a2.5 2.5 0 0 1 3.5 3.5L11.5 8', 'M8 11.5 6.75 12.75a2.5 2.5 0 0 1-3.5-3.5L4.5 8', 'M6 10l4-4'],
   // A ramp over its ticks: how a mapping spans its values.
   scale: ['M2.5 3.5h11v5h-11zM6.17 3.5v5M9.83 3.5v5', 'M2.5 11v2.5M8 11v2.5M13.5 11v2.5'],
-  tools: [
-    'M9 5a3.5 3.5 0 0 1 4-3.5L11 3.5l1.5 1.5 2-2a3.5 3.5 0 0 1-4 4l-6.75 6.75a1.4 1.4 0 0 1-2-2L9 5z',
-    'M7 7 4.5 4.5H3L1.5 2.25l.75-.75L4.5 3v1.5M9 9l1.25-1.25 3.5 3.5a1.77 1.77 0 0 1-2.5 2.5l-3.5-3.5L9 9z',
-  ],
+  sliders: ['M2 3.5h2m3 0h7M2 8h7m3 0h2M2 12.5h3m3 0h6', [5.5, 3.5, 1.5], [10.5, 8, 1.5], [6.5, 12.5, 1.5]],
 } as const satisfies Record<IconName, readonly Shape[]>;

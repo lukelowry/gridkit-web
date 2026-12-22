@@ -85,9 +85,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await editor.getByRole('button', { name: 'Configure' }).click();
     await accessible(page, 'Mapping settings');
     await page.keyboard.press('Escape');
-    await editor.getByRole('button', { name: 'Mapping plot' }).click();
+    await editor.getByRole('button', { name: 'Mapping plot' }).press('Enter');
+    const point = editor.getByRole('button', { name: /^Point 2,/ });
+    await expect(point).toBeFocused();
     await accessible(page, 'Curve points');
-    await page.keyboard.press('Escape');
+    await point.press('Delete');
     await editor.getByRole('button', { name: 'Curve options' }).click();
     await accessible(page, 'Curve options');
     await page.keyboard.press('Escape');

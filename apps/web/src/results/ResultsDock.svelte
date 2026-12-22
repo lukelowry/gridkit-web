@@ -1,8 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import {
-    fileName, measureUnit, referenced, speeds, type Command, type MenuItem, type MonitorOptions, type PlotAxis,
-    type Preferences,
+    fileName, measureUnit, referenced, speeds, type Command, type MenuItem, type MonitorOptions, type Preferences,
   } from 'workspace';
   import type { ArtifactName, TimeRange } from 'solver';
   import { getSession, getWorkspace } from '../context.js';
@@ -93,10 +92,8 @@
   const canPlay = $derived(run.recorded && viewerReady);
   // State can still read individual samples when the browser cannot open a plot recording.
   const canSeek = $derived(run.recorded && (viewerReady || !!run.values));
-  type Detail = { label: string; value: string; at: string };
-  let detail = $state.raw<Detail | null>(null);
-  let measured = $state.raw<PlotAxis | null>(null);
-  const domain = $derived<TimeRange>(plot && !plot.x && measured ? [measured.from, measured.to] : run.timeline);
+  let shown = $state.raw<TimeRange | null>(null);
+  const domain = $derived(plot && !plot.x && shown ? shown : run.timeline);
   const span = $derived(Math.max(domain[1] - domain[0], Number.EPSILON));
   const fraction = (at: number) => Math.min(1, Math.max(0, (at - domain[0]) / span));
   const percent = (at: number) => `${fraction(at) * 100}%`;
@@ -111,9 +108,9 @@
     await tick();
     plotView?.focus();
   }
-  let toolbarHeight = $state(0), barHeight = $state(0), timelineHeight = $state(0), playbackHeight = $state(0);
-  // With the border above the toolbar and the one above the plot.
-  $effect(() => { controls = toolbarHeight + barHeight + timelineHeight + playbackHeight + 2; });
+  let toolbarHeight = $state(0), barHeight = $state(0), playbackHeight = $state(0);
+  // The bottom dock also has a border above its toolbar.
+  $effect(() => { controls = toolbarHeight + barHeight + playbackHeight + 1; });
   let scrubber = $state<HTMLInputElement>();
   // Bounds before the value, together: a value outside earlier bounds was clamped to them, and would stay there.
   $effect(() => {
@@ -151,6 +148,7 @@
       </Menu>
     </div>
     {#if from}<span class="earlier" title={from}>Earlier simulation</span>{/if}
+    <output class="time" aria-label="Current simulation time" aria-live="off">{seconds(time)} <span class="duration">/ {seconds(run.timeline[1])}</span> <span>s</span></output>
   </div>
   <!-- Controls stay visible while the plot uses the remaining height. -->
   <div class="results-body" {@attach tutorial(run.busy ? 'run' : undefined, 'plot')}>
@@ -159,12 +157,13 @@
         pending={run.busy && !plot || run.openingResults || run.plotPending}
         opening={run.plotOpening} playhead={run.playhead}
         onretry={retryPlot} onseek={at => run.seek(at)} onviewport={viewport => run.viewport(viewport)}
-        ondetail={next => detail = next} onaxis={axis => measured = axis} />
+        ontimerange={range => shown = range} />
     {/key}
   </div>
-  <!-- The measured plot axis owns the rail; controls never shorten or offset its domain. -->
-  <div class="timeline" bind:offsetHeight={timelineHeight}>
-    <div class="scrubber" style:left={`${plot?.x || !measured ? 8 : measured.left}px`} style:right={`${plot?.x || !measured ? 8 : measured.right}px`}>
+  <div class="playback" bind:offsetHeight={playbackHeight}>
+    <IconButton label={run.playing ? 'Pause' : 'Play'} icon={run.playing ? 'pause' : 'play'}
+      disabled={!canPlay} onclick={() => run.play(!run.playing)} {@attach tutorial('play')} />
+    <div class="scrubber">
       <div class="scrubber__track" aria-hidden="true">
         <i class="scrubber__recorded" style:transform={`scaleX(${fraction(run.range[1])})`}></i>
         <i class="scrubber__played" style:transform={`scaleX(${fraction(time)})`}></i>
@@ -180,45 +179,30 @@
         run.seek(at);
       }} />
     </div>
-  </div>
-  <div class="playback" bind:offsetHeight={playbackHeight}>
-    <IconButton label={run.playing ? 'Pause' : 'Play'} icon={run.playing ? 'pause' : 'play'}
-      disabled={!canPlay} onclick={() => run.play(!run.playing)} {@attach tutorial('play')} />
-    <div class="playback-meta">
-      <output class="time" aria-label="Current simulation time" aria-live="off"><span class="time-label">Time</span> {seconds(time)} <span class="time-duration">/ {seconds(run.timeline[1])}</span> <span>s</span></output>
-      <output class="trace-detail" aria-label="Hovered series" aria-live="off" title={detail ? [detail.label, detail.value, detail.at].filter(Boolean).join(' / ') : undefined}><bdi>{detail?.label ?? ''}</bdi> <span>{detail?.value ?? ''}</span> <span>{detail?.at ?? ''}</span></output>
-      <select class="speed" aria-label="Playback speed" bind:value={run.playhead.speed} disabled={!canPlay || run.following}>
-        <button type="button"><selectedcontent></selectedcontent></button>
-        {#each speeds as speed (speed)}<option value={speed}>{speed}×</option>{/each}
-      </select>
-    </div>
+    <select class="speed" aria-label="Playback speed" bind:value={run.playhead.speed} disabled={!canPlay || run.following}>
+      <button type="button"><selectedcontent></selectedcontent></button>
+      {#each speeds as speed (speed)}<option value={speed}>{speed}×</option>{/each}
+    </select>
   </div>
 </DockPanel>
 
 <style>
-  .plot-bar { display: flex; flex: none; align-items: center; gap: var(--spacing-2xs); padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-2xs); }
+  .plot-bar { display: flex; flex: none; align-items: center; gap: var(--spacing-sm);
+    padding: var(--spacing-xs) var(--spacing-md) var(--spacing-2xs) var(--spacing-xs); }
   .plot-signal { flex: 1; min-width: 0; max-width: 16rem; margin-inline-end: auto; }
-  .earlier { flex: none; padding-inline: var(--spacing-xs); font: var(--type-caption); color: var(--color-primary-text); white-space: nowrap; }
+  .earlier { flex: none; font: var(--type-caption); color: var(--color-primary-text); white-space: nowrap; }
 
   .results-body { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
   .results-body :global(.plot-canvas) { flex: 1; }
-  select { width: auto; min-height: var(--control-height); border-color: transparent; background-color: transparent; padding-block: var(--spacing-2xs); }
-  .time { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; contain: layout paint; white-space: nowrap; }
+  .time { flex: none; min-inline-size: 7ch; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; contain: layout paint; }
   .time span { color: var(--color-text-3); }
-  .time-label { font: var(--type-caption); margin-right: var(--spacing-xs); }
-  .speed { flex: none; text-align-last: right; }
-  .timeline { position: relative; flex: none; height: 24px; }
-  @media (max-width: 767px), (any-pointer: coarse) { .timeline { height: var(--spacing-touch-h); } }
-  .playback { display: flex; align-items: center; flex: none; gap: var(--spacing-xs); padding: 0 var(--spacing-xs); border-top: 1px solid var(--color-divider); }
-  .playback-meta { display: flex; flex: 1; min-width: 0; align-items: center; gap: var(--spacing-sm); }
-  .time, .speed { flex: none; }
-  .trace-detail { display: flex; align-items: baseline; gap: var(--spacing-compact); flex: 1; min-width: 0; overflow: hidden;
-    font: var(--type-caption); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--color-text-2); }
-  .trace-detail bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-1); }
-  .trace-detail span { flex: none; }
-  .scrubber { position: absolute; inset-block: 0; min-width: 0;
+  @container dock (max-width: 519px) { .duration { display: none; } }
+
+  .playback { display: flex; flex: none; align-items: center; gap: var(--spacing-md); padding-inline: var(--spacing-xs); border-top: 1px solid var(--color-divider); }
+  .speed { flex: none; width: calc(5ch + 2.5rem); text-align-last: right; font-variant-numeric: tabular-nums;
+    border-color: transparent; background-color: transparent; padding-block: var(--spacing-2xs); }
+  .scrubber { position: relative; flex: 1; align-self: stretch; min-width: 0;
     --track: color-mix(in oklab, var(--color-primary-text) 30%, var(--color-divider)); }
-  @container dock (max-width: 519px) { .time-label, .time-duration { display: none; } }
   .scrubber__track { position: absolute; inset-inline: 0; top: calc(50% - 2px); height: 4px; overflow: hidden; border-radius: 2px; background: var(--color-divider); forced-color-adjust: none; }
   /* Scaled, not resized: as time moves, the compositor moves them and nothing repaints. */
   .scrubber__track i { position: absolute; inset: 0; transform-origin: left; will-change: transform; }
@@ -228,7 +212,7 @@
   .scrubber__reference { position: absolute; top: calc(50% - 10px); width: 9px; height: 7px; margin-left: -4.5px; background: var(--color-primary-text); clip-path: polygon(0 0, 100% 0, 50% 100%); pointer-events: none; forced-color-adjust: none; }
   .scrubber__marks { position: absolute; inset: 0; pointer-events: none; }
   .scrubber__marks span { position: absolute; top: calc(50% - 9px); width: 1px; height: 6px; background: var(--color-text-3); }
-  /* The input reaches one thumb radius past each end, so the thumb's center lands on the axis's first and last times. */
+  /* The input reaches one thumb radius past each end, so the thumb's center lands on both ends of the track. */
   .scrubber input { appearance: none; -webkit-appearance: none; position: absolute; inset: 0 -6px; width: calc(100% + 12px); height: 100%; min-height: 0;
     margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; cursor: pointer; }
   .scrubber input:disabled { cursor: default; }
