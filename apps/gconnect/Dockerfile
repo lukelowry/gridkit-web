@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 ARG GRIDKIT_IMAGE=ghcr.io/birchfieldresearchgroup/gridkit:develop
-FROM golang:1.26.11-alpine AS build
+FROM golang:1.27.5-alpine AS build
 ARG GRIDKIT_IMAGE
 WORKDIR /src
 RUN --mount=type=bind,target=/src --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
