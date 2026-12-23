@@ -8,7 +8,7 @@ COPY --parents apps/web/package.json packages/*/package.json ./
 # Only the UI and what it uses; nothing it uses needs an install script.
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile --filter web... --ignore-scripts
 
-FROM golang:1.26.11-alpine AS library
+FROM golang:1.27.5-alpine AS library
 WORKDIR /src
 RUN --mount=type=bind,target=/src --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go run ./apps/gconnect compile -o /library library
