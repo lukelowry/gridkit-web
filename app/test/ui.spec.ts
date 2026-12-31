@@ -703,10 +703,7 @@ test('a phone-width layout keeps every control in view without sideways scrollin
   const view = (await page.getByRole('main').boundingBox())!;
   expect([view.x, view.width, view.y + view.height]).toEqual([0, 390, 844]);
   await expect(page.locator('.app-header').getByRole('button', { name: 'Download case', exact: true })).toHaveCount(0);
-  const dockButton = page.locator('.app-header').getByRole('button', { name: 'Dock', exact: true }), source = page.locator('.app-header').getByRole('link', { name: 'GitHub', exact: true });
-  for (const control of [dockButton, source]) await expect(control).toBeInViewport({ ratio: 1 });
-  await expect(source).toHaveAttribute('href', 'https://github.com/lukelowry/gridkit-web');
-  expect((await source.boundingBox())!.x).toBeLessThan((await dockButton.boundingBox())!.x);
+  await expect(page.locator('.app-header').getByRole('button', { name: 'Dock', exact: true })).toBeInViewport({ ratio: 1 });
   await showCaseInfo(page);
   await expect(page.getByRole('button', { name: 'Download case', exact: true })).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Discard case', exact: true })).toHaveCount(0);

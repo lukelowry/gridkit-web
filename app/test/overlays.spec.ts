@@ -41,9 +41,14 @@ test('the case button pops the side bar out over the workspace, which has the pa
 test('header command menus share arrow navigation, typeahead, disabled actions and focus return', async ({ page }) => {
   const brand = page.getByRole('button', { name: /^Case menu, / });
   const menu = page.getByRole('menu', { name: 'Case menu', exact: true });
+  const size = page.viewportSize()!, last = menu.getByRole('menuitem', { name: 'Settings', exact: true });
+  // On a page too short for the whole menu, it opens scrolled to the item it opens on.
+  await page.setViewportSize({ width: 844, height: 390 });
   await brand.focus();
   await brand.press('ArrowUp');
-  await expect(menu.getByRole('menuitem', { name: 'Settings', exact: true })).toBeFocused();
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize(size);
   await page.keyboard.press('Home');
   await expect(menu.getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('d');

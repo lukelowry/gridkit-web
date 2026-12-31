@@ -54,7 +54,6 @@
     min-block-size: var(--workspace-header-height); padding-inline: var(--header-inset) var(--spacing-md);
     background: var(--color-chrome); z-index: 3;
   }
-  .app-header :global(.header-actions) { display: flex; align-items: center; justify-content: flex-end; gap: var(--spacing-md); min-width: 0; }
   /* Isolated, so nothing in a view rises over what is docked above it. */
   main { position: relative; isolation: isolate; display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; overflow: hidden; }
   .skip-link {
@@ -69,7 +68,6 @@
     .app-header {
       padding: calc(var(--spacing-xs) + var(--safe-top)) calc(var(--spacing-sm) + var(--safe-right))
         var(--spacing-xs) calc(var(--header-inset) + var(--safe-left)); gap: var(--spacing-xs); }
-    .app-header :global(.header-actions) { gap: var(--spacing-xs); }
     .app-shell:not(.app-shell--welcome) > main { padding-inline: var(--safe-left) var(--safe-right); }
     /* Without the frame's insets, the side dock keeps its own, as the header does. */
     .app-shell > :global(.app-dock.right) { padding: var(--safe-top) var(--safe-right) 0 0; background: var(--color-chrome); }

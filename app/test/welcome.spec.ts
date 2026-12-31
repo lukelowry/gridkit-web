@@ -59,8 +59,9 @@ test('the welcome page leads with the library, links to the project and restores
   await expect(tutorials).toBeFocused();
   const links = page.getByRole('navigation', { name: 'GridKit links' });
   await expect(links.getByRole('link', { name: 'Home' })).toHaveAttribute('href', 'https://gridkit.us/');
-  await expect(links.getByRole('link', { name: 'GitHub (GridKit)' })).toHaveAttribute('href', 'https://github.com/ORNL/GridKit');
-  await expect(links.getByRole('link', { name: 'GitHub (Web)' })).toHaveAttribute('href', 'https://github.com/lukelowry/gridkit-web');
+  await expect(links.getByRole('link')).toHaveText(['Home', 'GridKit', 'GridKit Web']);
+  await expect(links.getByRole('link', { name: 'GridKit on GitHub', exact: true })).toHaveAttribute('href', 'https://github.com/ORNL/GridKit');
+  await expect(links.getByRole('link', { name: 'GridKit Web on GitHub', exact: true })).toHaveAttribute('href', 'https://github.com/lukelowry/gridkit-web');
   await expect(page.getByRole('button', { name: 'New case', exact: true })).toHaveCount(0);
   await library.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Library', exact: true });

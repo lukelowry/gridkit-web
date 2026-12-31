@@ -43,7 +43,9 @@
   /** Moves focus into the menu: onto what is chosen in it, else its first item. */
   export function focus() {
     const all = items();
-    const item = all.find(button => button.matches('[aria-checked="true"], [data-selected="true"]')) ?? all[0];
+    land(all.find(button => button.matches('[aria-checked="true"], [data-selected="true"]')) ?? all[0]);
+  }
+  function land(item: HTMLElement | undefined) {
     if (!item) return;
     item.focus({ preventScroll: true });
     reveal(item);
@@ -61,7 +63,7 @@
   function hover(event: PointerEvent) {
     if ((event.movementX || event.movementY) && event.pointerType !== 'touch') (event.currentTarget as HTMLElement).focus({ preventScroll: true });
   }
-  function focusItem(last = false) { const all = items(); (last ? all.at(-1) : all[0])?.focus({ preventScroll: true }); }
+  function focusItem(last = false) { const all = items(); land(last ? all.at(-1) : all[0]); }
   function close(restore: boolean) {
     if (closed) return;
     closed = true; expanded = false;

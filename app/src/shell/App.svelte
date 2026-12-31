@@ -90,10 +90,7 @@
       {/snippet}
     </Menu>
   </div>
-  <div class="header-actions">
-    <a class="c-icon-btn c-on-chrome" href="https://github.com/lukelowry/gridkit-web" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub"><Icon name="github" /></a>
-    {#if dock}<IconButton label="Dock" icon="sliders" class="c-on-chrome" aria-pressed={dock.showing()} onclick={dock.toggle} {@attach mark('dock')} />{/if}
-  </div>
+  {#if dock}<IconButton label="Dock" icon="sliders" class="c-on-chrome" aria-pressed={dock.showing()} onclick={dock.toggle} {@attach mark('dock')} />{/if}
 {/snippet}
 {#snippet docked()}
   <Dock bind:this={dock} {workspace} {session} {areaWidth} {areaHeight} {menuIn} />

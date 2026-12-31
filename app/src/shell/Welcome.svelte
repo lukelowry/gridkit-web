@@ -57,8 +57,8 @@
       <footer>
         <nav aria-label="GridKit links">
           <a href="https://gridkit.us/">Home</a>
-          <a href="https://github.com/ORNL/GridKit">GitHub (GridKit)</a>
-          <a href="https://github.com/lukelowry/gridkit-web">GitHub (Web)</a>
+          <a class="source" href="https://github.com/ORNL/GridKit" aria-label="GridKit on GitHub" title="GridKit on GitHub"><Icon name="github" />GridKit</a>
+          <a class="source" href="https://github.com/lukelowry/gridkit-web" aria-label="GridKit Web on GitHub" title="GridKit Web on GitHub"><Icon name="github" />GridKit Web</a>
         </nav>
         <span>By <a href="https://lukelowry.github.io/">Luke Lowery</a></span>
       </footer>
@@ -99,6 +99,7 @@
     display: inline-block; padding-block: var(--spacing-sm); color: var(--color-text-2);
     text-decoration-color: var(--color-control-border); text-underline-offset: 0.25em;
   }
+  footer .source { display: inline-flex; align-items: center; gap: var(--spacing-xs); }
   footer a:is(:hover, :focus-visible) { color: var(--color-primary-text); text-decoration-color: currentColor; outline-offset: var(--spacing-2xs); }
   @media (max-width: 34rem) {
     footer { flex-direction: column; }
