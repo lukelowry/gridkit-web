@@ -102,20 +102,18 @@
     inline-size: min(var(--dialog-max-width, 56rem), var(--dialog-width));
     block-size: min(var(--dialog-max-height, 38rem), var(--dialog-height));
     max-inline-size: none; max-block-size: none; margin: auto; padding: 0; overflow: hidden;
-    border: 1px solid var(--color-border); border-radius: var(--radius-lg);
+    border: 1px solid transparent; border-radius: var(--radius-lg);
     background: var(--color-surface-1); color: var(--color-text-1); box-shadow: var(--shadow-overlay);
   }
   dialog[open] { display: flex; flex-direction: column; }
   dialog.compact { inline-size: min(28rem, var(--dialog-width)); block-size: fit-content; max-block-size: var(--dialog-height); }
   dialog::backdrop { background: rgb(0 0 0 / 0.55); }
-  header { display: flex; flex-wrap: wrap; align-items: center; flex-shrink: 0; min-height: var(--control-height); padding-inline-start: var(--spacing-md); border-bottom: 1px solid var(--color-border); }
-  h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header { display: flex; flex-wrap: wrap; align-items: center; flex-shrink: 0; min-height: var(--control-height); padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-xs) var(--spacing-lg); }
+  h2 { min-width: 0; font: var(--type-title); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fill { flex: 1; }
   header > .dialog-back { margin-inline: calc(-1 * var(--spacing-sm)) var(--spacing-xs); }
   .title-controls { display: flex; flex: 1; align-items: center; min-width: 0; margin-inline-start: var(--spacing-md); }
-  footer { position: relative; display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; justify-content: flex-end; gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-md); border-top: 1px solid var(--color-border); background: var(--color-surface-2); }
-  footer :global(button:not(.c-icon-btn):not(.primary)) { border-color: var(--color-border); background: var(--color-surface-1); }
-  footer :global(button:not(.c-icon-btn):not(.primary):hover:not(:disabled)) { background: var(--color-row-hover); }
+  footer { position: relative; display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; justify-content: flex-end; gap: var(--spacing-sm); padding: var(--spacing-md) var(--spacing-lg); }
   footer :global(.primary) { min-width: 64px; }
   .footer-leading { min-width: 0; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); margin-inline-end: auto; }
   .dialog-content { position: relative; display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }

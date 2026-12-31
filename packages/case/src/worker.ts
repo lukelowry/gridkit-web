@@ -19,7 +19,7 @@ export interface ReadState {
   readonly rows: StateRows;
 }
 /** The rows a table lists, those to find among them, and what to sort them by: `values`, by place, where a run recorded it. */
-export interface TableOrder {
+interface TableOrder {
   readonly target: ElementTarget | null; readonly state: number | null;
   readonly query: string; readonly sort: TableSort | null; readonly values: Float64Array | null;
 }

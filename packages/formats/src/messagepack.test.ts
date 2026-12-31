@@ -37,7 +37,7 @@ it('refuses a document cut anywhere, or with more after it', () => {
   const bytes = pack(JSON.stringify({ name: 'North', values: [1, 300, 0.5, { deep: long }], last: 'end' }));
   const read = (part: Uint8Array<ArrayBuffer>) => { const reader = new Reader(part); reader.skip(); reader.end(); };
   read(bytes);
-  for (let end = 0; end < bytes.length; end++) expect(() => read(bytes.slice(0, end)), String(end)).toThrow();
+  for (let end = 0; end < bytes.length; end++) expect(() => read(bytes.slice(0, end)), String(end)).toThrow('The file is incomplete.');
   expect(() => read(Uint8Array.of(...bytes, 0))).toThrow('Expected the end of the file');
 });
 

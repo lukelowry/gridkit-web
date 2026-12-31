@@ -1,18 +1,18 @@
 <script lang="ts">
-  import { onDestroy, tick, untrack } from 'svelte';
+  import { tick } from 'svelte';
   import { colormaps, type ColormapName, type Length } from 'latkit';
   import { paletteColors, settingCss, type PaletteSetting } from 'mapping';
   import { getNotices } from 'ui';
   import type { AppSetting } from '../preferences.js';
   import Icon from 'ui/Icon.svelte';
   import LengthInput from 'ui/LengthInput.svelte';
-  let { setting, value, label, id, maps = [], unavailable, disabled = false, onchange, oninvalid }: {
+  let { setting, value, label, id, maps = [], unavailable, disabled = false, onchange }: {
     setting: AppSetting; value: unknown; label: string; id: string; disabled?: boolean;
     /** The maps to choose among. */
     maps?: readonly { readonly key: string; readonly label: string }[];
     /** A choice that cannot be made now. */
     unavailable?: string | undefined;
-    onchange: (value: unknown) => void; oninvalid?: (invalid: boolean) => void;
+    onchange: (value: unknown) => void;
   } = $props();
   /** latkit's ramps by kind, as a palette chooses among them. */
   const ramps = ['sequential', 'diverging', 'cyclic'].map(kind => [kind, colormaps().filter(map => map.kind === kind)] as const);
@@ -20,8 +20,6 @@
   $effect(() => { void value; void disabled; error = ''; });
   getNotices().watch(() => error ? `${label}: ${error}` : '');
 
-  $effect(() => { const invalid = !!error; untrack(() => oninvalid?.(invalid)); });
-  onDestroy(() => oninvalid?.(false));
   const title = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
   /** A choice's options in order, those sharing a heading in a run beneath it. */
   const runs = $derived.by(() => {

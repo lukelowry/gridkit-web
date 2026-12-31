@@ -10,7 +10,7 @@ export { isTerminal, workerSolver } from './run.js';
 export type { Run, RunTiles, RunUpdate, Solver } from './run.js';
 export type { TimeRange } from './rows.js';
 export type { Plan, TileLimits } from './tiles.js';
-export { affine, referenceRow } from './measure.js';
+export { referenceRow } from './measure.js';
 export type { Basis, Extent, ExtentQuery, RowOf } from './measure.js';
 
 // What a run records, and what is derived of it.

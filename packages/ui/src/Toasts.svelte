@@ -67,7 +67,7 @@
   .toasts:popover-open { display: grid; justify-items: end; gap: var(--spacing-sm); }
   .toast { --toast-color: var(--color-error); --toast-surface: var(--color-error-surface);
     display: flex; align-items: flex-start; gap: var(--spacing-sm); padding: var(--spacing-compact) var(--spacing-xs) var(--spacing-compact) var(--spacing-md);
-    border: 1px solid color-mix(in oklch, var(--toast-color) 40%, var(--toast-surface));
+    border: 1px solid transparent;
     border-radius: var(--radius-lg); background: var(--toast-surface); color: var(--toast-color); box-shadow: var(--shadow-overlay);
     min-width: 0; max-width: 100%; font: var(--type-compact); }
   .toast__mark { display: flex; padding-block: var(--spacing-sm); }

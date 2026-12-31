@@ -106,8 +106,8 @@
           onreset={() => { if (side === 'right') preferredWidth = null; else preferredHeight = null; }} />
       {/key}
     {/if}
-    <div class="tabs">
-      <TabList dock {id} label="Dock" options={panels} value={active} onchange={next => { active = next; collapsed = false; }} />
+    <div class="tabs c-on-chrome">
+      <TabList {id} label="Dock" options={panels} value={active} onchange={next => { active = next; collapsed = false; }} />
     </div>
     {#each panels as { id: name, label, controls } (name)}
       <div class="panel" id={controls} role="tabpanel" aria-labelledby="{id}-{name}" hidden={active !== name}>
@@ -138,9 +138,7 @@
   .app-dock { container-type: inline-size; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
   .panel, .tabs { grid-area: 1 / 1; }
   .panel { min-height: 0; min-width: 0; }
-  .tabs { place-self: start; z-index: 1; inline-size: calc(100% - var(--control-height) - var(--spacing-sm));
+  .tabs { --tab-height: var(--workspace-header-height); place-self: start; z-index: 1; inline-size: calc(100% - var(--control-height) - var(--spacing-sm));
     overflow-x: auto; scrollbar-width: none; }
-  .right .tabs { margin-inline-start: 1px; }
-  .bottom .tabs { margin-block-start: 1px; }
   .empty { margin: auto; color: var(--color-text-3); }
 </style>

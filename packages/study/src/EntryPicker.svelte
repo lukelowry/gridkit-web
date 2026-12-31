@@ -36,7 +36,7 @@
     {#if open}
       <PickerPanel label={`Find ${plural.toLowerCase()}`} bind:query height={280} virtual onfocusresults={() => table?.focus()}>
         <VirtualTable bind:this={table} {rows} columns={[{ key: 'name', label: 'Name', width: 220 }]} {query} label={plural}
-          identity={{ label: 'ID', width: 96 }} emptyText={`No matching ${plural.toLowerCase()}.`}
+          identity={{ label: 'ID', width: 96 }} emptyText={`No matching ${plural.toLowerCase()}`}
           bind:selected={() => entry?.id ?? null, id => { if (id !== null) { onselect(id); close(); } }} />
       </PickerPanel>
     {/if}

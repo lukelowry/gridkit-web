@@ -20,7 +20,7 @@ export type Mapping =
 export type Scaled = Extract<Mapping, { curve: Curve }>;
 
 /** What a property takes at most: a size is never negative, and an opacity or a place along a line is a fraction. */
-export type Limit = 'nonnegative' | 'fraction';
+type Limit = 'nonnegative' | 'fraction';
 /** A property of a mark a signal can map to: its name, how it is edited, what it outputs unless told otherwise, and which signals it takes. */
 export interface Property {
   readonly path: string;

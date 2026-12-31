@@ -32,14 +32,17 @@
 <style>
   /* Measure the full workspace so dock limits stay stable during resize. The view reserves the dock's measured size. */
   .app-shell {
-    /* The case button, its vertical insets and the divider share a row with the dock tabs. */
-    --workspace-header-height: calc(var(--spacing-touch-h) + 2 * var(--spacing-xs) + 1px);
-    /* What the case button leads with stands over the icons of the side bar it pops out. */
+    /* The case button and its vertical insets share a row with the dock tabs. */
+    --workspace-header-height: calc(var(--spacing-touch-h) + 2 * var(--spacing-xs));
+    /* The case's name stands over the icons of the side bar it pops out. */
     --header-inset: calc(var(--spacing-md) - 1px);
     display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr);
     block-size: 100vh; block-size: 100dvh; min-inline-size: 0; overflow: hidden;
     padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
   }
+  /* The chrome reaches every edge of the screen, under the insets too. */
+  .app-shell:not(.app-shell--welcome) {
+    background: linear-gradient(var(--color-chrome) 0 0) top / 100% calc(var(--safe-top) + var(--workspace-header-height)) no-repeat; }
   main { grid-row: 2; grid-column: 1 / -1; }
   .app-shell > :global(.app-dock) { position: relative; z-index: 2; min-inline-size: 0; min-block-size: 0; }
   .app-shell > :global(.app-dock.right) { grid-row: 1 / -1; grid-column: -2; z-index: 3; }
@@ -48,8 +51,8 @@
     position: relative;
     grid-row: 1; grid-column: 1 / -2; display: grid; grid-template-columns: minmax(0, 1fr) auto;
     align-items: center; gap: var(--spacing-sm) var(--spacing-lg); min-inline-size: 0;
-    min-block-size: var(--workspace-header-height); padding-inline: var(--header-inset) var(--spacing-lg); border-bottom: 1px solid var(--color-border);
-    background: var(--color-surface-1); z-index: 3;
+    min-block-size: var(--workspace-header-height); padding-inline: var(--header-inset) var(--spacing-md);
+    background: var(--color-chrome); z-index: 3;
   }
   .app-header :global(.header-actions) { display: flex; align-items: center; justify-content: flex-end; gap: var(--spacing-md); min-width: 0; }
   /* Isolated, so nothing in a view rises over what is docked above it. */
@@ -69,6 +72,6 @@
     .app-header :global(.header-actions) { gap: var(--spacing-xs); }
     .app-shell:not(.app-shell--welcome) > main { padding-inline: var(--safe-left) var(--safe-right); }
     /* Without the frame's insets, the side dock keeps its own, as the header does. */
-    .app-shell > :global(.app-dock.right) { padding: var(--safe-top) var(--safe-right) 0 0; background: var(--color-surface-1); }
+    .app-shell > :global(.app-dock.right) { padding: var(--safe-top) var(--safe-right) 0 0; background: var(--color-chrome); }
   }
 </style>

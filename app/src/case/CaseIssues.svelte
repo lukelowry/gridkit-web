@@ -36,15 +36,14 @@
     </ul>
   </div>
   {#snippet footer()}
-    <button type="button" onclick={onclose}>Close</button>
-    <button type="button" onclick={() => { onclose(); ondownload(); }}>Download unfinished case</button>
+    <button type="button" class="secondary" onclick={onclose}>Close</button>
+    <button type="button" class="secondary" onclick={() => { onclose(); ondownload(); }}>Download unfinished case</button>
   {/snippet}
 </Dialog>
 
 <style>
-  .issues { overflow: auto; padding: var(--spacing-lg); font: var(--type-compact); }
+  .issues { overflow: auto; padding: 0 var(--spacing-sm); font: var(--type-compact); }
   ul { padding: 0; margin: 0; list-style: none; }
-  li { border-bottom: 1px solid var(--color-divider); }
-  li button { display: grid; gap: var(--spacing-xs); width: 100%; padding: var(--spacing-md) var(--spacing-sm); text-align: left; }
+  li button { display: grid; gap: var(--spacing-xs); width: 100%; padding: var(--spacing-sm); text-align: left; }
   span { color: var(--color-text-2); }
 </style>

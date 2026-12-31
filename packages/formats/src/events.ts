@@ -17,7 +17,7 @@ const bus: EventTarget = { key: 'bus', of: { collection: 'buses', class: 'Bus' }
   missing: 'Choose an existing bus that supports faults.' };
 const line: EventTarget = { key: 'device', of: branch.target, label: 'Line', plural: 'Lines', missing: 'Choose an existing line.' };
 
-export interface EventType {
+interface EventType {
   readonly label: string;
   readonly icon: 'fault' | 'undo' | 'line-open' | 'line-close';
   readonly on: EventTarget;

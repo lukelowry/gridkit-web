@@ -266,18 +266,18 @@ test('solver fields take effect immediately, persist across navigation and expor
   const form = await openDock(page, 'Config');
   await expect(page.getByRole('button', { name: 'Import solver file' })).toHaveCount(0);
   await expect(form.locator('input[type="file"]')).toHaveCount(0);
-  await expect(form.getByRole('heading')).toHaveText(['Events', 'Results', 'Integration']);
-  const recording = form.getByRole('group', { name: 'Results', exact: true });
+  await expect(form.getByRole('heading')).toHaveText(['Events', 'Signals', 'Integration']);
+  const recording = form.getByRole('group', { name: 'Signals', exact: true });
   const interval = recording.getByRole('spinbutton');
   await expect(interval).toHaveAccessibleName('Output interval');
   await page.getByLabel('Duration', { exact: true }).fill('12');
   await expect(interval).toHaveValue('0.01');
   const estimate = recording.getByRole('status', { name: 'Estimated memory needed' });
-  await expect(estimate).toHaveText('Est. Memory Needed ≈ 0.048 MB');
+  await expect(estimate).toHaveText('0.048 MB');
   await interval.fill('');
   await expect(estimate).toBeEmpty();
   await interval.fill('0.01');
-  await expect(estimate).toHaveText('Est. Memory Needed ≈ 0.048 MB');
+  await expect(estimate).toHaveText('0.048 MB');
   await expect(recording.locator('summary').first()).toBeVisible();
   const integration = form.getByRole('group', { name: 'Integration' });
   const tolerance = integration.getByLabel('Relative tolerance', { exact: true });
@@ -325,7 +325,7 @@ test('solver edits preserve unknown fields through submission and event removal'
   await expect(page.getByLabel('Relative tolerance', { exact: true })).toHaveAttribute('placeholder', 'Unspecified');
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('7');
   await config.getByRole('spinbutton', { name: 'Output interval' }).fill('0.02');
-  await expect(config.getByLabel('Estimated memory needed')).toHaveText('Est. Memory Needed ≈ 0.0197 MB');
+  await expect(config.getByLabel('Estimated memory needed')).toHaveText('0.0197 MB');
   const changed = { ...imported, dt_monitor: 0.02 };
   await runCase(page);
   await expect.poll(run.submitted).toBe(1);
@@ -801,7 +801,7 @@ test('shows partial class selections and estimated memory for sparse monitors in
   const panel = await openSolverFile(page, sparse);
   await expect(panel.getByRole('textbox')).toHaveCount(0);
   const estimate = panel.getByLabel('Estimated memory needed');
-  await expect(estimate).toHaveText('Est. Memory Needed ≈ 0.00242 MB');
+  await expect(estimate).toHaveText('0.00242 MB');
   await runCase(page);
   await expect.poll(run.submitted).toBe(1);
   expect(run.taken[0]?.monitors).toEqual({ Bus: { '1': ['Va', 'Vm'] } });
@@ -811,6 +811,6 @@ test('shows partial class selections and estimated memory for sparse monitors in
   const vm = panel.getByRole('button', { name: /^Vm\b/ });
   await expect(vm).toHaveAttribute('aria-pressed', 'mixed');
   await vm.click();
-  await expect(estimate).toHaveText('Est. Memory Needed ≈ 0.00323 MB');
+  await expect(estimate).toHaveText('0.00323 MB');
   await expect(vm).toHaveAttribute('aria-pressed', 'true');
 });

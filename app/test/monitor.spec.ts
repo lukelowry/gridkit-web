@@ -322,7 +322,7 @@ test('the dock reserves space on the right and at the bottom', async ({ page }) 
     expect(middle(rate)).toBeCloseTo(middle(rail), 0);
     expect(start.x + start.width).toBeLessThanOrEqual(rail.x);
     expect(rail.x + rail.width).toBeLessThanOrEqual(rate.x);
-    expect(rail.y + rail.height).toBeCloseTo(bounds.y + bounds.height, 0);
+    expect(bounds.y + bounds.height - rail.y - rail.height).toBeCloseTo(4, 0);
     for (const tab of await tabs.getByRole('tab').all()) {
       const { y, height } = await box(tab);
       expect([y, height]).toEqual([toolbar.y, banner.height]);

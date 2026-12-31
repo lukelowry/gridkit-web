@@ -111,7 +111,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.setViewportSize({ width: colorScheme === 'light' ? 1440 : 390, height: 900 });
     await page.goto('/');
     await openFiles(page, json('example.case.msgpack', small));
-    const monitors = (await openDock(page, 'Config')).getByRole('group', { name: 'Results', exact: true });
+    const monitors = (await openDock(page, 'Config')).getByRole('group', { name: 'Signals', exact: true });
     await monitors.getByText('Bus', { exact: true }).click();
     await expect(monitors.getByRole('button', { name: /^Vm\b/ })).toBeVisible();
     await accessible(page, 'Config recording controls');

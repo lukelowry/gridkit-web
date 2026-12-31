@@ -1,5 +1,6 @@
 import { smallCase } from 'case/test/case.ts';
 import { pickedCases, type LibraryCase, type Reading } from 'library';
+import { flushSync } from 'svelte';
 import { expect, it, vi } from 'vitest';
 import { testLibrary, testWorkspace } from '../test/workspace.js';
 
@@ -42,6 +43,25 @@ it('returns to the landing page after a failed open and allows retry', async () 
   expect(failed()).toBe(true);
   expect(await app.openCase({ files: [smallCase()] })).toBe(true);
   expect(failed()).toBe(false);
+});
+
+it('says when the case can no longer be read, and opens it again with its solver file as it is', async () => {
+  const { app, worker } = testWorkspace();
+  await app.openCase({ files: [smallCase()] });
+  const first = app.session!;
+  first.study.setField('tmax', 15);
+  (worker.mock.results[0]!.value as MessagePort).onmessageerror!(new MessageEvent('messageerror'));
+  flushSync();
+  const notice = app.notices.list.find(({ action }) => action?.label === 'Reopen case')!;
+  expect(notice.text).toBe('The case stopped responding.');
+  notice.action!.run();
+  await vi.waitFor(() => expect(app.session).toBeTruthy());
+  expect(app.session).not.toBe(first);
+  expect(app.session!.study.value.tmax).toBe(15);
+  expect(app.session!.file).toBe(first.file);
+  expect(app.session!.opened.stopped).toBe(false);
+  flushSync();
+  expect(app.notices.list).toEqual([]);
 });
 
 /** A listed case whose reads the test finishes. */

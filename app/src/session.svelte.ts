@@ -68,7 +68,8 @@ export class CaseSession {
         if (partitioned && !value) untrack(() => this.network.clearPartition());
         partitioned = !!value;
       });
-      notices.watch(() => opened.modelsIssue);
+      notices.watch(() => opened.stopped ? 'The case stopped responding.' : opened.modelsIssue,
+        () => opened.stopped ? { action: { label: 'Reopen case', run: workspace.reopenCase } } : {});
       announceRuns(simulation, notices, log => { void workspace.download('Log', log.file, log.blob); });
       announceInputs(inputs, notices);
     });

@@ -3,9 +3,10 @@ import { pickedCases, type LibraryCase } from 'library';
 import { openSolverFile } from 'study';
 import type { CaseSource } from './workspace.svelte.js';
 
-/** The case `source` names and the solver file it opens with: the one picked, else a new one from its first state or the one chosen. */
+/** The case `source` names and the solver file it opens with: the one given, else a new one from its first state or the one chosen. */
 export async function chosenCase(source: CaseSource): Promise<{ readonly entry: LibraryCase; readonly study: SolverFile }> {
-  let entry: LibraryCase, { state } = source as Extract<CaseSource, { entry: unknown }>;
+  if ('study' in source) return source;
+  let entry: LibraryCase, { state } = source as Extract<typeof source, { entry: unknown }>;
   if ('entry' in source) ({ entry } = source);
   else {
     const { files } = source, solvers = files.filter(file => named(file.name)?.kind === 'solver');

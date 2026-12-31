@@ -27,7 +27,7 @@
     label={tables.label} query={views.query} resetKey={views.table + views.tableClass}
     bind:widths={tables.widths} bind:sort={tables.sort}
     bind:selected={() => views.selected?.id ?? null, id => views.select(id === null ? null : ref(id))}
-    emptyText={views.query.trim() ? 'No matching elements.' : 'No elements in this class.'}
+    emptyText={views.query.trim() ? 'No matching elements' : 'No elements in this class'}
     {onresults} onwindow={tables.list} onopen={id => onopen(ref(id))} onmenu={(id, at) => onmenu(ref(id), at)}
     oncolumnmenu={(key, at) => { menu = { output: derivedOutput(signalName(key))!, at }; }} />
   {#if menu}

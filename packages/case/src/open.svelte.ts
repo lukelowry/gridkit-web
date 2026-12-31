@@ -17,7 +17,7 @@ export interface OpenState extends Pick<ReadState, 'offline' | 'issues'> {
   /** What it gives one element. */
   element(ref: ElementRef): JsonObject | undefined;
 }
-export interface TableSelection {
+interface TableSelection {
   readonly target: ElementTarget | null;
   readonly state?: OpenState | null;
   /** What a run recorded at the time shown, and what of it the rows are sorted by, null while that is being read. */
@@ -32,6 +32,8 @@ export class OpenCase {
   #document;
   /** The case, read with the last models given. */
   get document() { return this.#document; }
+  /** Whether its worker stopped by itself: what the page holds still shows, and nothing more is read. */
+  stopped = $state(false);
   /** Whether other models are being read. */
   refreshing = $state(false);
   /** Why the last models given could not be. */
@@ -146,10 +148,11 @@ export class OpenCase {
 
 /** Opens `file` in `worker`, which `serveCase` serves and which ends with the case. */
 export async function openCase(file: File, worker: Worker | MessagePort, signal: AbortSignal, models = Models.empty): Promise<OpenCase> {
-  const connection = connect<CaseWorker>(worker);
+  let opened: OpenCase | undefined;
+  const connection = connect<CaseWorker>(worker, { failed: () => { if (opened) opened.stopped = true; } });
   try {
     const { digest, data, value } = await connection.api.open(file, [...models], signal);
     signal.throwIfAborted();
-    return new OpenCase(new CaseDocument(value, models), { name: `${digest}.case.msgpack`, open: () => data }, connection);
+    return opened = new OpenCase(new CaseDocument(value, models), { name: `${digest}.case.msgpack`, open: () => data }, connection);
   } catch (cause) { connection.close(); throw cause; }
 }

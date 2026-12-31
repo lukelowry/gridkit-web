@@ -20,7 +20,7 @@
 
 {#snippet recovery()}
   {#await retried || replaced() then canReload}
-    {#if canReload}<button type="button" onclick={reload.run} title="Reloading closes the current case.">{reload.label}</button>{/if}
+    {#if canReload}<button type="button" class="secondary" onclick={reload.run} title="Reloading closes the current case.">{reload.label}</button>{/if}
   {/await}
   <button type="button" class="primary" onclick={retry}>Try again</button>
 {/snippet}

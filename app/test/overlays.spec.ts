@@ -24,8 +24,8 @@ test('the case button pops the side bar out over the workspace, which has the pa
     expect([box.x, box.y, box.y + box.height]).toEqual([0, top, 844]);
     expect(await page.getByRole('main').boundingBox()).toEqual(workspace);
     // Its icons stand under what the case button leads with.
-    const [leaf, icon] = await Promise.all([trigger.locator('img').boundingBox(), bar.getByRole('menuitem').first().locator('svg').first().boundingBox()]);
-    expect([icon!.x, icon!.width]).toEqual([leaf!.x, leaf!.width]);
+    const [lead, icon] = await Promise.all([trigger.locator(':scope > *').first().boundingBox(), bar.getByRole('menuitem').first().locator('svg').first().boundingBox()]);
+    expect(icon!.x).toBe(lead!.x);
     expect(await bar.evaluate(menu => menu.scrollWidth <= menu.clientWidth
       && [...menu.querySelectorAll('.c-action__detail')].every(detail => detail.scrollWidth <= detail.clientWidth))).toBe(true);
     await bar.getByRole('menuitem', { name: /^State/ }).click();

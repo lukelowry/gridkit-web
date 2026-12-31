@@ -7,7 +7,7 @@ export const appearanceFields = {
   contrast: choice('', 'Contrast', ['system', 'high'], 'system'),
   motion: choice('', 'Motion', ['system', 'reduce'], 'system'),
 };
-export type AppearancePreferences = Preferences<typeof appearanceFields>;
+type AppearancePreferences = Preferences<typeof appearanceFields>;
 
 /** What the page answers for the appearance: its media queries, and its tokens as colors a canvas can draw. */
 interface Page {

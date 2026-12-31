@@ -24,7 +24,7 @@
 </script>
 
 <DockPanel {...dock} label="Model" bind:collapsed>
-  <div class="bar">
+  <div class="c-toolbar">
     <div class="c-toolbar__group" role="group" aria-label="Table controls">
       <div class="tables" role="group" aria-label="Table">
         <IconButton label="Parameters" icon="parameters" aria-pressed={views.table === 'parameters'} onclick={() => { views.table = 'parameters'; }} />
@@ -50,14 +50,8 @@
 </DockPanel>
 
 <style>
-  .bar { display: flex; flex: none; align-items: center; gap: var(--spacing-xs); padding: var(--spacing-xs);
-    border-bottom: 1px solid var(--color-divider); }
-  .bar > :global(.search-field) { flex: 1; }
-  /* One control of two: what it shows is filled, and the other stands beside it. */
-  .tables { display: flex; flex: none; }
-  .tables > :global(button) { border-color: var(--color-control-border); }
-  .tables > :global(button:first-child) { border-start-end-radius: 0; border-end-end-radius: 0; border-inline-end: 0; }
-  .tables > :global(button:last-child) { border-start-start-radius: 0; border-end-start-radius: 0; }
-  .tables > :global(button[aria-pressed="true"]) { background: var(--color-primary); color: var(--color-on-primary); border-color: var(--color-primary); }
+  .c-toolbar > :global(.search-field) { flex: 1; }
+  /* Its first icon, not its first button, starts where what is under it does. */
+  .tables { display: flex; flex: none; gap: var(--spacing-2xs); margin-inline: calc(-1 * var(--spacing-sm)) var(--spacing-xs); }
   .match-count { flex: none; color: var(--color-text-3); font: var(--type-caption); white-space: nowrap; }
 </style>

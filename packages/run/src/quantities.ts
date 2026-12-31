@@ -3,7 +3,7 @@ import { recordableOutputs, targetKey, type CaseDocument, type ElementRef } from
 import { blocksOf, derivedOutput, type Block, type RecordedFields } from 'solver';
 
 /** The elements of one case table that a run records, in case order. */
-export class RecordedTable {
+class RecordedTable {
   readonly ids: readonly string[];
   /** Each row's place among the case's buses or devices, which colors its series. */
   readonly series: Float32Array;

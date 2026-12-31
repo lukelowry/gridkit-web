@@ -1,4 +1,5 @@
 import type { OpenCase } from 'case';
+import type { SolverFile } from 'formats';
 import type { Library, LibraryCase, LibraryFile, Reading } from 'library';
 import { Appearance, createPreferences } from 'preferences';
 import type { Solver } from 'solver';
@@ -34,8 +35,9 @@ export interface Host {
   readonly storage: Pick<Storage, 'getItem' | 'setItem'>;
 }
 
-/** A case in a library, with one of its states or none, or the files its user picked. */
-export type CaseSource = { readonly entry: LibraryCase; readonly state?: LibraryFile | null | undefined } | { readonly files: readonly File[] };
+/** A case in a library, with one of its states, none or a solver file, or the files its user picked. */
+export type CaseSource = { readonly entry: LibraryCase; readonly state?: LibraryFile | null | undefined }
+  | { readonly entry: LibraryCase; readonly study: SolverFile } | { readonly files: readonly File[] };
 
 async function code() {
   const [{ openCase }, { chosenCase }, { CaseSession }] = await Promise.all([import('case'), import('./chosen.js'), import('./session.svelte.js')]);
@@ -157,6 +159,14 @@ export class Workspace {
     session.close();
     void this.notices.announce('Case closed.');
     this.host.focus('welcome');
+  };
+  /** Opens the case again as it was read, with its solver file as it is now. */
+  readonly reopenCase = async () => {
+    const { session } = this;
+    if (!session) return;
+    const { file, study: { value: study }, inputs: { source, state, partition } } = session;
+    this.closeCase();
+    await this.openCase({ entry: { ...source, open: async () => file, inputs: { state: state.files, partition: partition.files } }, study });
   };
 
   /** Saves what `make` answers as `name`, and says so of `what`, or why it could not. */

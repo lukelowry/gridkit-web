@@ -77,7 +77,7 @@
       {#if start.length}<section data-section="state" aria-label="State"><h3>State</h3><FieldValues fields={start} label="State" /></section>{/if}
     </PropertySections>
   </div>
-  {#snippet footer()}<button type="button" onclick={onclose}>Close</button>{/snippet}
+  {#snippet footer()}<button type="button" class="secondary" onclick={onclose}>Close</button>{/snippet}
 </Dialog>
 <style>
   dl { margin-block: 0; }

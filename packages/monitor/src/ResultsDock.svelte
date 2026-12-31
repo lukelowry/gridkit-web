@@ -92,8 +92,7 @@
     plotView?.focus();
   }
   let toolbarHeight = $state(0), barHeight = $state(0), playbackHeight = $state(0);
-  // The bottom dock also has a border above its toolbar.
-  $effect(() => { controls = toolbarHeight + barHeight + playbackHeight + 1; });
+  $effect(() => { controls = toolbarHeight + barHeight + playbackHeight; });
 
   let scrubber = $state<HTMLInputElement>();
   // Bounds before the value, together: a value outside earlier bounds was clamped to them, and would stay there.
@@ -119,7 +118,7 @@
 
 <DockPanel label="Results" {side} {movable} bind:collapsed bind:toolbarHeight options={[style, downloads]} mark="results:options" {onmove} {onclose}>
   <span class="sr-only" role="status">{origin}</span>
-  <div class="plot-bar" bind:offsetHeight={barHeight}>
+  <div class="c-toolbar" bind:offsetHeight={barHeight}>
     <div class="plot-signal">
       <Menu label="Plot signal" groups={[signals]}>
         {#snippet trigger(id, expanded)}
@@ -170,9 +169,6 @@
 </DockPanel>
 
 <style>
-  .plot-bar { display: flex; flex: none; align-items: center; gap: var(--spacing-sm);
-    padding: var(--spacing-xs) var(--spacing-md) var(--spacing-2xs) var(--spacing-xs); }
-  .plot-bar:has(> :global(button)) { padding-inline-end: var(--spacing-xs); }
   .plot-signal { flex: 1; min-width: 0; max-width: 16rem; margin-inline-end: auto; }
   .earlier { flex: none; font: var(--type-caption); color: var(--color-primary-text); white-space: nowrap; }
 
@@ -182,9 +178,10 @@
   .time span { color: var(--color-text-3); }
   @container dock (max-width: 519px) { .duration { display: none; } }
 
-  .playback { display: flex; flex: none; align-items: center; gap: var(--spacing-md); padding-inline: var(--spacing-xs); border-top: 1px solid var(--color-divider); }
+  .playback { display: flex; flex: none; align-items: center; gap: var(--spacing-md); padding: var(--spacing-2xs) var(--spacing-xs) var(--spacing-xs); }
   .speed { flex: none; width: calc(5ch + 2.5rem); text-align-last: right; font-variant-numeric: tabular-nums;
-    border-color: transparent; background-color: transparent; padding-block: var(--spacing-2xs); }
+    background-color: transparent; padding-block: var(--spacing-2xs); }
+  .speed:hover:not(:disabled) { background-color: var(--color-row-hover); }
   .scrubber { position: relative; flex: 1; align-self: stretch; min-width: 0;
     --track: color-mix(in oklab, var(--color-primary-text) 30%, var(--color-divider)); }
   .scrubber__track { position: absolute; inset-inline: 0; top: calc(50% - 2px); height: 4px; overflow: hidden; border-radius: 2px; background: var(--color-divider); forced-color-adjust: none; }

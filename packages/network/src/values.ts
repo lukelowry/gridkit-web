@@ -1,6 +1,3 @@
-/** Tells a form that the field `key` holds something it cannot keep, as `message`, or without one that it does no more. */
-export type Issue = (key: string, message?: string) => void;
-
 const number = (allowed: (value: number) => boolean, refusal = '') => (text: string) => {
   const value = Number(text);
   if (!Number.isFinite(value)) throw new Error('Enter a finite number.');

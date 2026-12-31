@@ -20,13 +20,13 @@
 {/snippet}
 <Popover label="Filter by class" width={280} align="end" onopen={() => { query = ''; }}>
   {#snippet trigger(id)}
-    <button type="button" aria-label={'Filter by class: ' + selected} title={'Filter by class: ' + selected}
+    <button type="button" class="secondary" aria-label={'Filter by class: ' + selected} title={'Filter by class: ' + selected}
       aria-haspopup="dialog" popovertarget={id} {@attach mark(classMark())}>
       <Icon name="filter" /><span>{selected}</span>
     </button>
   {/snippet}
   {#snippet children(close)}
-    <PickerPanel label="Find classes" search={classes.length > 6} bind:query empty={!shown.length && !!query.trim()} emptyText="No matching classes.">
+    <PickerPanel label="Find classes" search={classes.length > 6} bind:query empty={!shown.length && !!query.trim()} emptyText="No matching classes">
       {#snippet header()}<h2>Filter by class</h2>{/snippet}
       {#if !query.trim()}{@render choice('', 'All classes', classes.reduce((sum, { count }) => sum + count, 0), close)}{/if}
       {#each collections as collection (collection)}

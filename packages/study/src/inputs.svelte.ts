@@ -8,7 +8,7 @@ import { errorMessage } from 'ui';
 import type { StudyEditor } from './editor.svelte.js';
 
 /** An input a solver file names, and the files it may name. */
-export interface StudyInput<T> {
+interface StudyInput<T> {
   /** What is offered: the files beside the case, and those picked since that could be read. */
   readonly files: readonly LibraryFile[];
   /** The one named. */

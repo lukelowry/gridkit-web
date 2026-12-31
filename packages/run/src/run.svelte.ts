@@ -24,7 +24,7 @@ export interface RunRequest {
 }
 export interface Download { readonly name: 'results' | 'log'; readonly file: string; blob(): Promise<Blob> }
 /** What a run recorded of a signal: over the whole of it so far, or at the time shown. */
-export interface SampledExtent { readonly field: string; readonly magnitude: boolean; readonly domain: 'all' | 'shown' }
+interface SampledExtent { readonly field: string; readonly magnitude: boolean; readonly domain: 'all' | 'shown' }
 
 /** A run: how far it is, what it records, and the time of it that is shown. */
 export class RunSession {

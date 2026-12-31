@@ -300,7 +300,7 @@ test('collections keep their order, scope search and retain the selection when r
   await button.click();
   await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveText('Mixed Systems');
   await menu.getByRole('menuitemradio', { name: 'Favorites' }).click();
-  await expect(dialog.getByText('No matching cases.')).toBeVisible();
+  await expect(dialog.getByText('No matching cases')).toBeVisible();
   await search.clear();
   await expect(rows).toHaveText(['TwoArea']);
   await button.click();
@@ -350,7 +350,7 @@ test('shows a library that cannot be reached in the words given, and lists it on
   await expect(dialog.getByRole('alert')).toHaveText(/Cannot reach the library service at https:\/\/library\.example\./);
   reachable = true;
   await dialog.getByRole('button', { name: 'Try again', exact: true }).click();
-  await expect(dialog.getByText('No cases here.')).toBeVisible();
+  await expect(dialog.getByText('No cases here')).toBeVisible();
   await dialog.getByRole('button', { name: 'Close library' }).click();
   await expect(page.getByRole('button', { name: 'Open from library…', exact: true })).toBeFocused();
 });

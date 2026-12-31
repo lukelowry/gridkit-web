@@ -8,11 +8,12 @@
 
 {#if plan.issue}<p role="alert">{plan.issue}</p>{/if}
 {#each plan.groups as { scope, signals } (scope)}
+  {@const recorded = signals.filter(signal => signal.checked).length}
   <details class="c-details">
     <summary>
       <Icon name="chevron" />
       <span class="scope">{scope}</span>
-      <span class="count">{signals.filter(signal => signal.checked).length} / {signals.length}</span>
+      <span class={['count', { some: recorded }]}>{recorded} / {signals.length}</span>
     </summary>
     <div class="signals">
       {#each signals as { name, unit, description, checked, toggle } (name)}
@@ -28,14 +29,11 @@
 {/each}
 
 <style>
-  .count, small { color: var(--color-text-2); font: var(--type-compact); font-variant-numeric: tabular-nums; }
+  .count, small { color: var(--color-text-3); font: var(--type-compact); font-variant-numeric: tabular-nums; }
   .count { white-space: nowrap; }
-  details { border-top: 1px solid var(--color-divider); }
-  details:last-child { border-bottom: 1px solid var(--color-divider); }
-  summary { padding-block: var(--spacing-xs); }
+  .some { color: var(--color-text-1); }
   summary :global(svg), .count { flex: none; }
   .scope { flex: 1; min-width: 0; }
-  .signals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: var(--spacing-xs); padding-block: var(--spacing-xs) var(--spacing-sm); }
-  button[aria-pressed="true"], button[aria-pressed="mixed"] { background: var(--color-selected); }
+  .signals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: var(--spacing-2xs); padding-block: var(--spacing-2xs) var(--spacing-sm); }
   p { margin: var(--spacing-xs) 0; color: var(--color-error); }
 </style>

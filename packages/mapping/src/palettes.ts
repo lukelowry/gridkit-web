@@ -11,7 +11,7 @@ const rampNames = ramps.filter(entry => entry.kind !== 'categorical').map(entry 
 
 /** What a mapping colors by: a colormap of its own, or one that every mapping shares and the settings or the ground choose. */
 export type Palette = Colormap | SharedPalette;
-export type SharedPalette = 'sequential' | 'diverging' | 'voltage';
+type SharedPalette = 'sequential' | 'diverging' | 'voltage';
 /** A palette setting: one of latkit's ramps, or 2 to 9 colors from low to high. */
 export type PaletteSetting = ColormapName | readonly string[];
 /** What shared palettes are drawn in, and the ground their colors are fitted to. */

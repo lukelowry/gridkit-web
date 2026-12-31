@@ -7,7 +7,7 @@ import type { TimeRange } from './rows.js';
 import type { EndState, RunCalls, RunEvent, RunInput } from './serve.js';
 import type { Plan, TileLimits } from './tiles.js';
 
-export type RunState = 'preparing' | 'running' | EndState;
+type RunState = 'preparing' | 'running' | EndState;
 /** How far a run is: its rows, the times they cover, and what each holds, which never changes. */
 export interface RunUpdate {
   readonly state: RunState;
@@ -25,7 +25,7 @@ export interface RunTiles {
   follow(plans: ReadonlyMap<string, Plan>): void;
   close(): void;
 }
-export interface TileOptions extends TileLimits {
+interface TileOptions extends TileLimits {
   /** The dataset `base` is. */
   readonly name: string;
   /** Views can draw each of `names` through that time. */

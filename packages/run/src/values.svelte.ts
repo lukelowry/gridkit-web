@@ -29,7 +29,7 @@ function windowOf(layout: Layout, ids: readonly string[] | null): Layout {
 }
 
 /** What reads a run's values: the run, what it records, and the times it has. */
-export interface ValueSource {
+interface ValueSource {
   readonly run: Pick<Run, 'values'>;
   readonly quantities: readonly Quantity[];
   range(): TimeRange | null;

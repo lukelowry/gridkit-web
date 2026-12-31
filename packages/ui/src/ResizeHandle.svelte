@@ -98,10 +98,10 @@
   .horizontal { inset: -6px 0 auto; height: 12px; cursor: ns-resize; }
   .vertical { inset: 0 auto 0 -6px; width: 12px; cursor: ew-resize; }
   .right { inset: 0 calc(-1 * var(--resize-overhang, 6px)) 0 auto; cursor: col-resize; }
-  .resize-handle::before { content: ''; position: absolute; background: var(--color-border); }
+  .resize-handle::before { content: ''; position: absolute; background: var(--color-outline); }
   .horizontal::before { inset: 5px 0 auto; height: 1px; }
   .vertical::before { inset: 0 auto 0 5px; width: 1px; }
-  .inline::before { inset: 22% var(--resize-overhang, 6px) 22% auto; background: var(--color-divider); }
+  .inline::before { inset: 22% var(--resize-overhang, 6px) 22% auto; background: var(--resize-mark); }
   .inline:focus-visible::before { outline: var(--focus-ring); outline-offset: -1px; }
   .inline.dragging::before { inset-block: 0 auto; height: var(--vt-guide-height); pointer-events: none; }
   .resize-input { position: absolute; z-index: 5; inset-inline: 3px; top: 50%; transform: translateY(-50%); width: calc(100% - 6px); min-width: 0; max-width: 9ch; padding-inline: var(--spacing-xs); font-variant-numeric: tabular-nums; }

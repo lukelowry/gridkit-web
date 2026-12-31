@@ -9,12 +9,9 @@
   import type { Mark } from './marks.js';
   import { restyled } from './styles.js';
   import { applyTheme, networkThemes, themeOf, type NetworkThemeName } from './themes.js';
-  import type { Issue } from './values.js';
 
-  let { preferences, onissue, children }: {
+  let { preferences, children }: {
     preferences: NetworkPreferences;
-    /** Hears of each field that holds something it cannot keep, until it does. */
-    onissue: Issue;
     /** The settings listed between the coordinates and the marks. */
     children: Snippet;
   } = $props();
@@ -32,7 +29,7 @@
 {#snippet marked(mark: Mark, name: string, options: Snippet)}
   <!-- Each mark's controls share their names with the other's, so each set is named by its heading. -->
   <div role="group" aria-labelledby={id + mark}>
-    <div class="settings-group">
+    <div class="property-heading">
       <h4 id={id + mark} tabindex="-1">{name}</h4>
       <IconButton class="reset" label={`Reset ${name.toLowerCase()}`} icon="undo" title="Reset to default" disabled={equal(value.styles[mark], base.styles[mark])}
         onclick={event => reset(mark, name, event.currentTarget.previousElementSibling as HTMLElement)} />
@@ -42,19 +39,19 @@
 {/snippet}
 
 <!-- A theme writes the settings and styles below. Once any is changed, none is chosen. -->
-<label class="settings-row">Theme
+<label class="property-row">Theme
   <select aria-label="Network theme" value={themeOf(preferences) ?? ''} onchange={event => applyTheme(preferences, event.currentTarget.value as NetworkThemeName)}>
     <option value="" disabled>Custom</option>{#each Object.keys(networkThemes) as name (name)}<option value={name}>{name}</option>{/each}
   </select>
 </label>
-<label class="settings-row">Coordinates
+<label class="property-row">Coordinates
   <select aria-label="Coordinates" value={value.coordinates}
     onchange={event => preferences.set({ coordinates: event.currentTarget.value as NetworkSettings['coordinates'] })}>
     <option value="automatic">Automatic</option><option value="plane">Network layout</option><option value="earth">Geographic</option>
   </select>
 </label>
 {#if value.coordinates === 'plane'}
-  <label class="settings-row">Drawing Y axis
+  <label class="property-row">Drawing Y axis
     <select aria-label="Drawing Y axis" value={value.planeY} onchange={event => preferences.set({ planeY: event.currentTarget.value as NetworkSettings['planeY'] })}>
       <option value="up">Up</option><option value="down">Down</option>
     </select>
@@ -63,10 +60,10 @@
 {@render children()}
 <!-- Buses first, as in Mappings. -->
 {#snippet buses()}
-  <BusOptions {onissue} style={value.styles.buses ?? {}} onchange={change => preferences.set({ styles: restyled(value.styles, 'buses', change) })} />
+  <BusOptions style={value.styles.buses ?? {}} onchange={change => preferences.set({ styles: restyled(value.styles, 'buses', change) })} />
 {/snippet}
 {#snippet branches()}
-  <BranchOptions {onissue} style={value.styles.branches ?? {}} onchange={change => preferences.set({ styles: restyled(value.styles, 'branches', change) })} />
+  <BranchOptions style={value.styles.branches ?? {}} onchange={change => preferences.set({ styles: restyled(value.styles, 'branches', change) })} />
 {/snippet}
 {@render marked('buses', 'Buses', buses)}
 {@render marked('branches', 'Branches', branches)}

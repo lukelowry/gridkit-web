@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
   import SearchField from './SearchField.svelte';
   import { focusWithin, rove } from './focus.js';
-  let { label, query = $bindable(''), search = true, header, footer, leading, children, empty = false, emptyText = 'No matches.', height, maxHeight = 320, virtual = false, onfocusresults }: {
+  let { label, query = $bindable(''), search = true, header, footer, leading, children, empty = false, emptyText = 'No matches', height, maxHeight = 320, virtual = false, onfocusresults }: {
     label: string; query?: string; search?: boolean; header?: Snippet; footer?: Snippet | undefined; leading?: Snippet; children: Snippet;
     empty?: boolean; emptyText?: string; height?: number; maxHeight?: number; virtual?: boolean; onfocusresults?: () => void;
   } = $props();
@@ -37,7 +37,7 @@
 </div>
 <style>
   .picker-panel { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; min-width: 0; }
-  .picker-search { flex: none; padding: var(--spacing-sm); border-bottom: 1px solid var(--color-border); }
+  .picker-search { flex: none; padding: var(--spacing-sm) var(--spacing-sm) var(--spacing-xs); }
   .picker-results { position: relative; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; }
   .picker-results.virtual { overflow: hidden; flex: 0 1 auto; }
   .picker-empty { margin: 0; padding: var(--spacing-sm); font: var(--type-compact); color: var(--color-text-2); }

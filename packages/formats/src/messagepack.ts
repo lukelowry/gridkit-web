@@ -28,19 +28,24 @@ export class Reader {
     this.#view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
 
-  #expected(what: string): never { throw new Error(`Expected ${what} at byte ${this.at}.`); }
+  #expected(what: string): never {
+    this.#holds(1);
+    throw new Error(`Expected ${what} at byte ${this.at}.`);
+  }
+  /** Refuses a file that ends within the next `size` bytes. */
+  #holds(size: number) { if (size > this.#bytes.length - this.at) throw new Error('The file is incomplete.'); }
 
   /** Reads a length held in its code, in `fixed` and the bits of `mask`, or in the 16 or 32 bits after code `wide` or the next. */
   #length(fixed: number, mask: number, wide: number, what: string): number {
     const code = this.#bytes[this.at]!;
     let length: number, size: number;
     if ((code & ~mask) === fixed) { length = code & mask; size = 1; }
-    else if (code === wide) { length = this.#view.getUint16(this.at + 1); size = 3; }
-    else if (code === wide + 1) { length = this.#view.getUint32(this.at + 1); size = 5; }
-    else if (code === 0xd9 && fixed === 0xa0) { length = this.#view.getUint8(this.at + 1); size = 2; }
+    else if (code === wide) { this.#holds(size = 3); length = this.#view.getUint16(this.at + 1); }
+    else if (code === wide + 1) { this.#holds(size = 5); length = this.#view.getUint32(this.at + 1); }
+    else if (code === 0xd9 && fixed === 0xa0) { this.#holds(size = 2); length = this.#view.getUint8(this.at + 1); }
     else return this.#expected(what);
     // Every item takes a byte, so no length exceeds what is left.
-    if (length > this.#bytes.length - this.at - size) this.#expected('the rest of the file');
+    this.#holds(size + length);
     this.at += size;
     return length;
   }
@@ -119,7 +124,11 @@ export class Reader {
   skip(): void {
     const code = this.#bytes[this.at]!;
     if (code < 0x80 || code >= 0xe0 || code === 0xc0 || code === 0xc2 || code === 0xc3) this.at++;
-    else if (code >= 0xca && code <= 0xd3) this.at += 1 + numberSizes[code - 0xca]!;
+    else if (code >= 0xca && code <= 0xd3) {
+      const size = 1 + numberSizes[code - 0xca]!;
+      this.#holds(size);
+      this.at += size;
+    }
     else if (this.isMap) for (let n = this.map() * 2; n > 0; n--) this.skip();
     else if (code < 0xa0 || code === 0xdc || code === 0xdd) for (let n = this.list(); n > 0; n--) this.skip();
     else { const length = this.#length(0xa0, 0x1f, 0xda, 'a value'); this.at += length; }

@@ -20,7 +20,7 @@
 
 <DockPanel {...dock} label="Mappings" {side} bind:collapsed
   options={[[{ label: 'Reset case mappings', icon: 'undo', disabled: !reset, run: () => reset?.() }]]}>
-  <div class="list c-options" ontogglecapture={({ target }) => {
+  <div class="list" ontogglecapture={({ target }) => {
     if (target instanceof HTMLDetailsElement && target.open) expanded = target;
   }}>
     {#each groups as group (group.id)}<MappingSection {group} {look} />{/each}
@@ -28,10 +28,9 @@
 </DockPanel>
 
 <style>
-  .list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
-    grid-template-columns: minmax(0, 1fr); padding: var(--spacing-xs) var(--spacing-sm) var(--spacing-sm); }
+  .list { display: grid; flex: 1; align-content: start; min-height: 0; overflow: auto; overscroll-behavior: contain;
+    grid-template-columns: minmax(0, 1fr); gap: var(--spacing-md); padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-sm); }
   @container dock (min-width: 46rem) {
-    .list { grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: var(--spacing-md); }
-    .list > :global(.c-choice-group) { padding-top: 0; border-top: 0; }
+    .list { grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); }
   }
 </style>

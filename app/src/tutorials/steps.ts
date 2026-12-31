@@ -79,7 +79,7 @@ export const tutorials: readonly Tutorial[] = [
     fault,
     run,
     map('color', outputIds.angle, ['Color', 'Signal'], 'Voltage angle'),
-    { marks: ['settings'], path: ['Case menu', 'Settings', 'Network', 'Projection', 'Tilt', 'Apply'],
+    { marks: ['settings'], path: ['Case menu', 'Settings', 'Network', 'Projection', 'Tilt'],
       done: (_, { preferences }) => preferences.value.defaultProjection === 'tilt' },
     map('elevation', outputIds.voltage, ['Add new mapping', 'Elevation'], 'Voltage magnitude'),
     play,

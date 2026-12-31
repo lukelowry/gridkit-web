@@ -16,7 +16,7 @@
     query,
     sort = $bindable(null),
     selected = $bindable(null),
-    emptyText = 'No rows match.',
+    emptyText = 'No matching rows',
     onresults,
     onwindow,
     resetKey = '',
@@ -152,6 +152,8 @@
 
   /** How far down it is scrolled. */
   let top = $state(0);
+  /** Whether columns are scrolled under the ID. */
+  let under = $state(false);
   /** Scrolls there with the rows there already drawn. */
   function scrollTo(next: number) {
     top = Math.max(0, Math.min(next, headerHeight + total * rowHeight - viewportHeight));
@@ -305,7 +307,7 @@
 <div class="vt-shell">
   <div
     {...rest}
-    class={['vt', className]}
+    class={['vt', { under }, className]}
     role="grid"
     tabindex="0"
     aria-label={frame.label}
@@ -317,7 +319,7 @@
     style:--vt-guide-height={`${viewportHeight}px`}
     bind:this={grid}
     onkeydown={keydown}
-    onscroll={() => { if (visible) top = Math.max(0, grid!.scrollTop); }}
+    onscroll={() => { if (visible) { top = Math.max(0, grid!.scrollTop); under = grid!.scrollLeft > 0; } }}
   >
     <div class="vt__measure vt__cell" aria-hidden="true" bind:this={cellProbe}></div>
     <div class="vt__measure vt__head" aria-hidden="true" bind:this={headProbe}><span class="vt__sort"></span><span class="vt__menu"></span></div>
@@ -391,37 +393,41 @@
 </div>
 
 <style>
-  .vt-shell { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; height: 100%; container-type: inline-size; --vt-head-h: max(36px, calc(1lh + 17px)); }
-  /* Rows and the header grow with the text: a line, room either side, and the border. */
-  .vt { --vt-row-h: max(32px, calc(1lh + 13px)); position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--color-surface-1); color: var(--color-text-1); font: var(--type-compact); }
+  .vt-shell { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; height: 100%; container-type: inline-size; --vt-head-h: max(32px, calc(1lh + 13px)); }
+  /* Rows and the header grow with the text: a line, and room either side. */
+  .vt { --vt-row-h: max(28px, calc(1lh + 9px)); position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--color-surface-1); color: var(--color-text-1); font: var(--type-compact); }
   .vt > .vt__measure { position: absolute; height: var(--vt-row-h); contain: strict; visibility: hidden; pointer-events: none; }
   .vt__empty { position: sticky; left: 0; width: 100%; margin: 0; padding: calc(2 * var(--spacing-lg)) var(--spacing-lg); color: var(--color-text-3); text-align: center; }
   .vt__surface { position: relative; min-width: 100%; }
   .vt__menu { display: none; position: absolute; inset-inline-end: var(--spacing-xs); }
   @media (pointer: coarse) {
+    .vt__header { --resize-mark: var(--color-border); }
     .vt__menu { display: inline-flex; }
     .vt__head:has(.vt__menu) .vt__sort { padding-inline-end: var(--control-height); }
   }
-  .vt__header { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: var(--vt-cols); height: var(--vt-head-h); border-bottom: 1px solid var(--color-border); background: var(--color-surface-2); }
-  .vt__head { position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: var(--spacing-xs) var(--spacing-md); }
+  .vt__header { --resize-mark: var(--color-outline); position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: var(--vt-cols); height: var(--vt-head-h); border-bottom: 1px solid var(--color-divider); background: var(--color-surface-1); }
+  .vt__header:hover { --resize-mark: var(--color-border); }
+  .vt__head { position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; padding-inline: var(--spacing-md); }
   .vt__head:has(:global(.resize-input)) .vt__sort { visibility: hidden; }
   .vt__head:last-child { --resize-overhang: 0px; }
-  .vt__sort { display: flex; align-items: center; gap: var(--spacing-xs); min-width: 0; min-height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--color-text-2); text-align: left; }
+  .vt__sort { display: flex; align-items: center; gap: var(--spacing-xs); min-width: 0; min-height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--color-text-3); text-align: left; }
   .vt__sort :global(svg) { flex: none; width: 12px; height: 12px; color: var(--color-primary-text); }
   .vt__head-label, .vt__cell > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .vt__body { position: absolute; inset: var(--vt-head-h) 0 0; }
-  .vt__row { position: absolute; inset-inline: 0; display: grid; grid-template-columns: var(--vt-cols); align-items: stretch; height: var(--vt-row-h); border-bottom: 1px solid var(--color-divider); transform: translateY(calc(var(--at) * var(--vt-step))); cursor: pointer; contain: size style; background: var(--color-surface-1); }
-  .vt__row:hover { background: var(--color-row-hover); }
+  .vt__row { position: absolute; inset-inline: 0; display: grid; grid-template-columns: var(--vt-cols); align-items: stretch; height: var(--vt-row-h); transform: translateY(calc(var(--at) * var(--vt-step))); cursor: pointer; contain: size style; background: var(--color-surface-1); }
+  /* Opaque, as the ID is what the other cells scroll under. */
+  .vt__row:hover { background: linear-gradient(var(--color-row-hover) 0 0) var(--color-surface-1); }
   .vt__row--selected { background: var(--color-selected); }
   .vt:focus-visible .vt__row--active { outline: var(--focus-ring); outline-offset: calc(-1 * var(--focus-width)); }
   .vt__cell { display: flex; align-items: center; min-width: 0; padding-inline: var(--spacing-md); overflow: hidden; font-variant-numeric: tabular-nums; }
   .vt__numeric { text-align: right; }
   .vt__numeric.vt__cell, .vt__numeric .vt__sort { justify-content: flex-end; }
   /* Row identity remains visible when inspecting fields beyond the viewport. */
-  .vt__head:first-child, .vt__cell[data-part="identity"] { position: sticky; left: 0; z-index: 1; background: inherit; border-right: 1px solid var(--color-divider); }
+  .vt__head:first-child, .vt__cell[data-part="identity"] { position: sticky; left: 0; z-index: 1; background: inherit; border-right: 1px solid transparent; }
+  .under :is(.vt__head:first-child, .vt__cell[data-part="identity"]) { border-right-color: var(--color-divider); }
   /* Over the resize marks of the columns that scroll under it. */
-  .vt__head:first-child { z-index: 5; background: var(--color-surface-2); }
-  .vt__identity { width: 100%; color: var(--color-primary-text); font-weight: 500; }
+  .vt__head:first-child { z-index: 5; }
+  .vt__identity { width: 100%; font-weight: 500; }
   @media (max-width: 767px), (any-pointer: coarse) {
     .vt-shell { --vt-head-h: max(52px, calc(1lh + 17px)); }
     .vt { --vt-row-h: max(var(--spacing-touch-h), calc(1lh + 13px)); }

@@ -160,7 +160,7 @@
   {#if drawing.attribution}<small class="attribution">{drawing.attribution}</small>{/if}
   <LoadingBar busy={!fault && !empty && !ready} label="Loading network" />
   {#if empty}
-    <div class="view-message empty-message"><p>No network elements.</p></div>
+    <div class="view-message empty-message"><p>No network elements</p></div>
   {/if}
 </div>
 

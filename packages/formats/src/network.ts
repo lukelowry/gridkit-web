@@ -3,7 +3,7 @@ import { matches, type ElementRecord, type ElementTarget } from './elements.js';
 import { freeze } from './json.js';
 import type { Models } from './models.js';
 
-export interface PortDefinition {
+interface PortDefinition {
   readonly label: string;
   readonly target: 'buses' | 'signals';
   readonly direction: 'in' | 'out' | 'both';

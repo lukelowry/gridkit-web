@@ -10,15 +10,15 @@
 <section aria-label="About">
   <SettingsHeading label="About" />
   <h4>Application</h4>
-  <dl class="settings-values">
+  <dl>
     {#each Object.entries(application) as [name, version] (name)}
-      <div class="settings-row"><dt>{name}</dt><dd>{version}</dd></div>
+      <div class="property-row"><dt>{name}</dt><dd>{version}</dd></div>
     {/each}
   </dl>
   <h4>Solver</h4>
-  <dl class="settings-values">
+  <dl>
     {#if source}
-      <div class="settings-row">
+      <div class="property-row">
         <dt>GHCR image</dt>
         <dd>
           <a href="https://github.com/orgs/birchfieldresearchgroup/packages/container/package/{source[1]}"
@@ -27,15 +27,16 @@
       </div>
     {/if}
     {#each components as [name, version] (name)}
-      <div class="settings-row"><dt>{name}</dt><dd>{version}</dd></div>
+      <div class="property-row"><dt>{name}</dt><dd>{version}</dd></div>
     {/each}
     {#if !source && !components.length}
-      <div class="settings-row"><dt>Solver</dt><dd>Untracked</dd></div>
+      <div class="property-row"><dt>Solver</dt><dd>Untracked</dd></div>
     {/if}
   </dl>
 </section>
 
 <style>
+  dl { margin: 0; }
   a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     color: var(--color-primary-text); text-underline-offset: 0.2em; }
   a:hover { text-decoration-thickness: 2px; }

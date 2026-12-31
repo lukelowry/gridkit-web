@@ -20,7 +20,7 @@ export interface SignalValues {
 }
 
 /** A signal a property can read, as a menu offers it. */
-export interface MappingSignal {
+interface MappingSignal {
   readonly id: string;
   readonly label: string;
   readonly description?: string | undefined;
