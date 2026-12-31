@@ -1,4 +1,5 @@
 import { referenceField, referenceName, recordingName, recordedValue, type SampledField } from 'case';
+import type { Timing } from 'formats';
 import { parseCase } from 'formats/test/files.ts';
 import { testDocument } from 'formats/test/inputs.ts';
 import { testModels } from 'formats/test/models.ts';
@@ -62,6 +63,24 @@ it('records what its readers read, and moves time to what all on screen can draw
   solver.hear({ kind: 'end' });
   await vi.waitFor(() => expect(run.status.state).toBe('completed'));
   expect([run.timeline, run.clock.following, run.downloads.map(({ file }) => file)]).toEqual([[0, 10], false, ['IEEE39.results.csv', 'IEEE39.run.log']]);
+});
+
+it('holds what GridKit timed, and offers IDA\'s diagnostics of a run that wrote them, read once', async () => {
+  const { run, engine } = started(), solver = await engine(), timing = { completed: true, elapsed_seconds: 0.5 } as Timing;
+  const file = { completed: true, segment_count: 1, segments: [{ segment_index: 0, steps: [{ step_end_time: 0.5 }, { step_end_time: 1 }] }] };
+  say(solver, [0, 1]);
+  await vi.waitFor(() => expect(run.recorded).toBe(true));
+  expect([run.status.timing, run.diagnostics()]).toEqual([null, null]);
+  solver.hear({ kind: 'timing', timing });
+  solver.hear({ kind: 'ida', file: new Blob([JSON.stringify(file)]) });
+  solver.hear({ kind: 'end' });
+  await vi.waitFor(() => expect(run.status.state).toBe('completed'));
+  expect(run.status.timing).toEqual(timing);
+  expect(run.downloads.map(({ name, file }) => [name, file])).toEqual([['results', 'IEEE39.results.csv'], ['log', 'IEEE39.run.log'], ['ida', 'IEEE39.ida.json']]);
+  expect(JSON.parse(await (await run.downloads[2]!.blob()).text())).toEqual(file);
+  const read = run.diagnostics();
+  expect(run.diagnostics()).toBe(read);
+  expect((await read)!.steps).toEqual({ step_end_time: Float64Array.of(0.5, 1) });
 });
 
 it('measures from any recorded time by reading one row, and keeps drawing from the last until it is read', async () => {

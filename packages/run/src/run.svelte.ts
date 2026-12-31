@@ -1,5 +1,5 @@
 import { outputMeasure, tableOf, type RunValues } from 'case';
-import type { CaseDocument, ElementTarget, Models, SolverFile, StudyEvent } from 'formats';
+import type { CaseDocument, ElementTarget, IdaDiagnostics, Models, SolverFile, StudyEvent } from 'formats';
 import {
   failureOf, isTerminal, referenceRow, type Extent, type ExtentQuery, type Files, type Run, type RunUpdate, type Solver, type TileLimits, type TimeRange,
 } from 'solver';
@@ -22,13 +22,13 @@ export interface RunRequest {
   /** The solver file and the files it names, for a solver of these models. */
   prepare(models: Models): Promise<{ readonly solver: SolverFile; readonly files: Files }>;
 }
-export interface Download { readonly name: 'results' | 'log'; readonly file: string; blob(): Promise<Blob> }
+export interface Download { readonly name: 'results' | 'log' | 'ida'; readonly file: string; blob(): Promise<Blob> }
 /** What a run recorded of a signal: over the whole of it so far, or at the time shown. */
 interface SampledExtent { readonly field: string; readonly magnitude: boolean; readonly domain: 'all' | 'shown' }
 
 /** A run: how far it is, what it records, and the time of it that is shown. */
 export class RunSession {
-  status = $state.raw<RunUpdate>({ state: 'preparing', rows: 0, range: null, fields: null });
+  status = $state.raw<RunUpdate>({ state: 'preparing', rows: 0, range: null, fields: null, timing: null, ida: false });
   readonly busy = $derived(!isTerminal(this.status.state));
   /** The solver file it was given, once its solver took it. */
   submitted = $state.raw<SolverFile>();
@@ -147,12 +147,17 @@ export class RunSession {
     });
   }
 
+  #diagnostics: Promise<IdaDiagnostics> | undefined;
+  /** IDA's diagnostics, read once; null where it wrote none. */
+  diagnostics() { return this.status.ida && this.#run ? this.#diagnostics ??= this.#run.diagnostics() : null; }
+
   /** What it made, once it has ended. */
   readonly downloads = $derived.by((): readonly Download[] => {
     const run = this.#run, { name } = this.request;
     if (this.busy || !run) return [];
     return [...this.recorded ? [{ name: 'results' as const, file: `${name}.results.csv`, blob: () => run.csv() }] : [],
-      { name: 'log' as const, file: `${name}.run.log`, blob: () => run.log() }];
+      { name: 'log' as const, file: `${name}.run.log`, blob: () => run.log() },
+      ...this.status.ida ? [{ name: 'ida' as const, file: `${name}.ida.json`, blob: () => run.ida() }] : []];
   });
 
   /** Stops it where it is. What it recorded stays. */

@@ -1,5 +1,5 @@
 import { loadTestLatkit } from '../test/latkit.js';
-import { Models, type SolverFile } from 'formats';
+import { Models, type SolverFile, type Timing } from 'formats';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import type { Engine, EngineEvent } from './engine.js';
 import { workerSolver, type RunUpdate } from './run.js';
@@ -61,6 +61,24 @@ it('fails a run that records nothing, or what cannot be trusted, and says what t
     expect(study.last()!.error).toEqual(error);
     expect(study.stop).toHaveBeenCalled();
   }
+});
+
+it('says what GridKit timed, and gives IDA\'s diagnostics as written and as columns once it has written them', async () => {
+  const study = started(), report = await study.engine(), timing = { completed: true, elapsed_seconds: 0.5 } as Timing;
+  const file = { completed: true, segment_count: 1, segments: [{ segment_index: 0, steps: [{ step_end_time: 0.5 }, { step_end_time: 1 }] }] };
+  for (const read of [study.run.ida(), study.run.diagnostics()]) await expect(read).rejects.toMatchObject({ code: 'unavailable', message: 'No IDA diagnostics are written.' });
+  report({ kind: 'fields', fields });
+  report({ kind: 'rows', rows: Float64Array.of(0, 1) });
+  report({ kind: 'timing', timing });
+  report({ kind: 'ida', file: new Blob([JSON.stringify(file)]) });
+  report({ kind: 'end' });
+  await ended(study, 'completed');
+  expect(study.said.map(({ state, timing, ida }) => [state, !!timing, ida]))
+    .toEqual([['running', false, false], ['running', false, false], ['running', true, false], ['running', true, true], ['completed', true, true]]);
+  expect(study.last()!.timing).toEqual(timing);
+  expect(JSON.parse(await (await study.run.ida()).text())).toEqual(file);
+  // Its steps leave the worker with each answer, so each reads the file anew.
+  for (const _ of [0, 1]) expect(await study.run.diagnostics()).toEqual({ completed: true, segments: [{ segment_index: 0 }], steps: { step_end_time: Float64Array.of(0.5, 1) } });
 });
 
 it('stops a run that would record more than fits before its first row', async () => {

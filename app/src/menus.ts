@@ -78,15 +78,17 @@ export function elementMenu(workspace: Workspace, session: CaseSession, ref: Ele
   return { label: elementLabel(row), groups };
 }
 
-/** What can be kept of the run shown: what it recorded, its log, and the solver file it was given, to keep beside the case. */
+/** What a run made, as its commands name each. */
+const kept = { results: 'results', log: 'log', ida: 'IDA diagnostics' } as const;
+/** What can be kept of the run shown: what it recorded, its log, IDA's diagnostics where it wrote any, and the solver file it was given, to keep beside the case. */
 export function runDownloads({ simulation: { run }, ran }: CaseSession, { download }: Workspace): Command[] {
   if (!run || !ran) return [];
   const partial = run.status.state !== 'completed', saved = ran.solverFile();
   return [
     ...run.downloads.map(({ name, file, blob }): Command => {
-      const part = partial && name === 'results';
-      return { label: `Download ${part ? 'partial ' : ''}${name}`, icon: 'download',
-        run: () => { void download(name === 'log' ? 'Log' : 'Results', part ? 'partial-' + file : file, blob); } };
+      const part = partial && name === 'results', what = kept[name];
+      return { label: `Download ${part ? 'partial ' : ''}${what}`, icon: 'download',
+        run: () => { void download(what[0]!.toUpperCase() + what.slice(1), part ? 'partial-' + file : file, blob); } };
     }),
     { label: "Download run's solver file", icon: 'download', run: () => { void download('Solver file', saved.file, () => saved.blob); } },
   ];

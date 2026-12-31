@@ -1,4 +1,4 @@
-import type { SolverFile } from 'formats';
+import type { SolverFile, Timing } from 'formats';
 
 /**
  * What a run records, as GridKit's binary output lists it. A row holds time, then a block for each variable of each entry in turn:
@@ -10,11 +10,16 @@ export type Files = Readonly<Record<string, Blob>>;
 /** What went wrong: a code to act on, and a message to show. */
 export interface Failure { readonly code: string; readonly message: string }
 
-/** What an engine reports as it runs: what it records, whole rows of [time, values…], its log a line at a time, and that it ended. */
+/**
+ * What an engine reports as it runs: what it records, whole rows of [time, values…], its log a line at a time, what its solver file
+ * asks GridKit to say of the solve (its timing summary, and the file of IDA's diagnostics), and that it ended.
+ */
 export type EngineEvent =
   | { readonly kind: 'fields'; readonly fields: RecordedFields }
   | { readonly kind: 'rows'; readonly rows: Float64Array<ArrayBuffer> }
   | { readonly kind: 'log'; readonly text: string }
+  | { readonly kind: 'timing'; readonly timing: Timing }
+  | { readonly kind: 'ida'; readonly file: Blob }
   | { readonly kind: 'end'; readonly error?: Failure };
 
 /** All a solver has to be. Storage, tiles, frequencies and downloads are the same for each. */

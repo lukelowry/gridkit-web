@@ -1,4 +1,4 @@
-import type { SolverFile } from 'formats';
+import { readIdaDiagnostics, type SolverFile, type Timing } from 'formats';
 import { expose, transfer, type Port } from 'rpc';
 import { Columns, type RunContext } from './columns.js';
 import { failureOf, SolverError, type Engine, type EngineEvent, type Failure, type Files, type RecordedFields } from './engine.js';
@@ -15,6 +15,8 @@ export type EndState = 'completed' | 'cancelled' | 'failed';
 export type RunEvent =
   | { readonly kind: 'fields'; readonly fields: RecordedFields }
   | { readonly kind: 'rows'; readonly rows: number; readonly range: TimeRange }
+  | { readonly kind: 'timing'; readonly timing: Timing }
+  | { readonly kind: 'ida' }
   | { readonly kind: 'end'; readonly state: EndState; readonly error?: Failure };
 
 /** What a run's worker answers. */
@@ -24,7 +26,9 @@ function answers<Setup>(say: (event: RunEvent) => void, engineOf: (setup: Setup)
   let storage: Promise<Storage> | undefined, engine: { stop(): void } | undefined, fields: RecordedFields = [], ended = false;
   let columns: Columns | undefined, tiles: Promise<TileRecording> | undefined;
   const log: string[] = [];
+  let ida: Blob | undefined;
   const recorded = () => { if (columns) return columns; throw new SolverError('unavailable', 'Nothing is recorded yet.'); };
+  const written = () => { if (ida) return ida; throw new SolverError('unavailable', 'No IDA diagnostics are written.'); };
   const recording = () => { if (tiles) return tiles; throw new SolverError('unavailable', 'Nothing is drawn yet.'); };
 
   function end(state: EndState, error?: Failure) {
@@ -38,6 +42,8 @@ function answers<Setup>(say: (event: RunEvent) => void, engineOf: (setup: Setup)
     if (ended) return;
     try {
       if (event.kind === 'log') log.push(event.text + '\n');
+      else if (event.kind === 'timing') say(event);
+      else if (event.kind === 'ida') { ida = event.file; say({ kind: 'ida' }); }
       else if (event.kind === 'fields') {
         columns = new Columns(event.fields, rows, input, () => kept.numbers());
         rows.reserve(recordingBytes(input.solver, columnCount(event.fields)) ?? 0);
@@ -87,6 +93,12 @@ function answers<Setup>(say: (event: RunEvent) => void, engineOf: (setup: Setup)
         { headers: { 'Content-Type': 'text/csv' } }).blob();
     },
     log: () => new Blob(log, { type: 'text/plain' }),
+    ida: () => written(),
+    /** Reads the file anew: its steps leave with the answer. */
+    async diagnostics() {
+      const read = readIdaDiagnostics(await written().text());
+      return transfer(read, Object.values(read.steps).map(column => column.buffer));
+    },
     stop: () => end('cancelled'),
     async close() {
       end('cancelled');

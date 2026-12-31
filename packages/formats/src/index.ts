@@ -23,4 +23,8 @@ export type { EventEdit, StudyEvent } from './events.js';
 export { monitorClasses, monitorsOf, recordableOutputs } from './monitors.js';
 export type { Monitors, WantedOutput } from './monitors.js';
 
+// What GridKit says of a solve, where its solver file asks: its timing summary, and IDA's diagnostics.
+export type { Timing } from './timing.js';
+export { readIdaDiagnostics, type IdaDiagnostics } from './ida.js';
+
 export { equal, freezeJson, record, type JsonObject } from './json.js';

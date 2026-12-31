@@ -71,6 +71,9 @@ it('points a solver file at where a run keeps its files, and refuses a name that
     output_file: 'custom.csv', output_format: 'csv', output_layout: 'long', output_delim: ';', reference_file: 'reference.csv' }))
     .toEqual({ ...settings, system_model_file: '/files/a.case.msgpack', state_file: '/files/b.state.msgpack',
       partition_file: '/files/p.partition.msgpack', output_file: '/run/rows', output_format: 'binary' });
+  // IDA's diagnostics are written only where they are asked for, and where the run reads them.
+  expect(placed({ ...study, timing: true, ida_output_file: '../custom.ida.json' }))
+    .toEqual({ system_model_file: '/files/a.case.msgpack', timing: true, output_file: '/run/rows', output_format: 'binary', ida_output_file: '/run/ida' });
   expect(() => placed({})).toThrow('packed GridKit case');
   expect(() => placed({ ...study, future_file: 'a.json' })).toThrow('Unknown input: future_file.');
   expect(() => placed({ system_model_file: 'a.case.json' })).toThrow('packed GridKit case');

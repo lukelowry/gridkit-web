@@ -10,12 +10,15 @@ export const small = { ...example, devices: example.devices.filter(device => dev
 export const engineFile = (name: string) => '**/assets/' + name.replace('.', '-*.');
 /** Where a stand-in's run asks what it records. */
 export const runs = '**/assets/run';
-/** GridKit's module, as its worker uses it. Main holds that worker, as GridKit's does, until the test answers with what to record. */
+/**
+ * GridKit's module, as its worker uses it. Main holds that worker, as GridKit's does, until the test answers with what to record, which
+ * it writes where its solver file names its output.
+ */
 const module = `export default async ({ print }) => {
-  const files = {};
-  let record;
+  const files = {}, devices = {}, written = {};
   return {
-    FS: { mkdir() {}, mkdev() {}, makedev() {}, registerDevice(_, { write }) { record = write; }, writeFile(path, data) { files[path] = data; } },
+    FS: { mkdir() {}, makedev: (_, minor) => minor, registerDevice(device, { write }) { devices[device] = write; },
+      mkdev(path, device) { written[path] = devices[device]; }, writeFile(path, data) { files[path] = data; } },
     callMain([solver]) {
       const request = new XMLHttpRequest();
       request.open('POST', new URL('run', import.meta.url), false);
@@ -25,7 +28,7 @@ const module = `export default async ({ print }) => {
       const bytes = new Int8Array(request.response);
       if (request.status !== 200) { print('[ERROR] ' + new TextDecoder().decode(bytes)); return 1; }
       print('Solver log');
-      record(null, bytes, 0, bytes.length);
+      written[JSON.parse(study).output_file](null, bytes, 0, bytes.length);
       return 0;
     },
   };
