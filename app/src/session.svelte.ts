@@ -43,10 +43,10 @@ export class CaseSession {
     this.study = new StudyEditor(opened, study);
     this.inputs = new StudyInputs(this.study, entry);
     this.simulation = new Simulation(() => solver.get(), { ...limits, ...site.results });
-    const { inputs, simulation, views } = this, run = () => simulation.run;
-    this.network = new Network({ opened, preferences, appearance, site: () => workspace.site, run,
+    const { inputs, simulation, views } = this, run = () => simulation.run, monitored = () => this.plan.outputsByTarget;
+    this.network = new Network({ opened, preferences, appearance, site: () => workspace.site, run, monitored,
       state: () => inputs.state.value, partition: () => inputs.partition.value }, mappings);
-    this.monitor = new Monitor({ run, preferences, appearance, palettes: () => this.network.look, document: () => opened.document }, plot);
+    this.monitor = new Monitor({ run, monitored, preferences, appearance, palettes: () => this.network.look, document: () => opened.document }, plot);
     this.plan = new MonitorPlan(this.study, () => [...this.network.wanted, ...this.monitor.wanted]);
     this.tables = new Tables(opened, views, preferences, () => inputs.state, run);
 

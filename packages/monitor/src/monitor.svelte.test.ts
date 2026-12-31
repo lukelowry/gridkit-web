@@ -1,3 +1,4 @@
+import { targetKey } from 'formats';
 import { Appearance, appearanceFields, createPreferences } from 'preferences';
 import { rendererFields } from 'renderer';
 import type { Recordable, RunSession } from 'run';
@@ -16,12 +17,12 @@ const bus: RecordedFields = [{ class: 'Bus', variables: ['Va', 'Vm'], ids: ['1',
 const closing: (() => void)[] = [];
 afterEach(() => { for (const close of closing.splice(0)) close(); });
 
-function monitored({ source = ieee39 as unknown, fields = bus, site = {} as MonitorSettings, keys = usual } = {}) {
+function monitored({ source = ieee39 as unknown, fields = bus, site = {} as MonitorSettings, keys = usual, monitored = ['Va', 'Vm', 'busFrequency', 'frequencyDeviation'] } = {}) {
   const runs = testRuns(source, fields), { simulation } = runs;
   const preferences = createPreferences({ ...monitorFields, ...rendererFields, ...appearanceFields }, { getItem: () => null, setItem() {} }, () => ({ plot: site }));
   const appearance = new Appearance(preferences, { media: () => ({ current: false }),
     colors: tokens => Object.fromEntries(Object.keys(tokens).map(role => [role, '#101010'])) as typeof tokens });
-  const monitor = new Monitor({ run: () => simulation.run ?? null, preferences, appearance, document: () => runs.document,
+  const monitor = new Monitor({ run: () => simulation.run ?? null, preferences, appearance, document: () => runs.document, monitored: () => new Map([[targetKey({ collection: 'buses' }), new Set(monitored)]]),
     palettes: () => ({ sequential: 'viridis', diverging: 'balance', dark: false, background: '#ffffff', contrast: 0 }) }, keys);
   closing.push(() => { monitor.close(); simulation.close(); });
   return { ...runs, monitor, preferences, named: (output: string) => monitor.quantities.find(quantity => quantity.output === output)! };
@@ -179,11 +180,12 @@ it('opens again a recording that failed', async () => {
   expect(run.recording.error).toBe('');
 });
 
-it('takes a choice before the run that is to record it, and draws nothing in its place', async () => {
-  const { monitor, start } = monitored(), output = (name: string): Recordable => monitor.outputs.find(each => each.output === name && each.scope === 'Bus')!;
+it('takes a choice of what is monitored before a run records it, and draws nothing in its place', async () => {
+  const { monitor, start } = monitored({ monitored: ['Va', 'Vm', 'Vr', 'busFrequency'] }), output = (name: string): Recordable => monitor.outputs.find(each => each.output === name && each.scope === 'Bus')!;
   expect([monitor.trace.y, monitor.wanted]).toEqual([output('Vm'), []]);
-  // What a run records by itself is not waited for, nor is what derives of it.
-  expect(['Vm', 'Va', 'busFrequency', 'Vr'].map(name => monitor.later(output(name)))).toEqual([false, false, false, true]);
+  // Nothing is there but what is monitored, and none of it waits for another run while there is none.
+  expect(monitor.outputs.map(({ output }) => output)).toEqual(['Va', 'Vm', 'Vr', 'busFrequency']);
+  expect(monitor.outputs.some(each => monitor.later(each))).toBe(false);
   monitor.select({ x: output('busFrequency') });
   monitor.select({ color: output('Vr') });
   expect(monitor.wanted.map(({ output }) => output)).toEqual(['Vm', 'Vr', 'Va']);
@@ -203,6 +205,15 @@ it('takes a choice before the run that is to record it, and draws nothing in its
   // It opens again with the choices it is given.
   const { monitor: next } = monitored({ keys: monitor.keys });
   expect(next.trace).toMatchObject({ y: { output: 'Vm' }, x: { output: 'busFrequency' } });
+});
+
+it('plots what the run shown recorded though it is no longer monitored, and nothing while nothing is', async () => {
+  const { monitor, named, start } = monitored({ monitored: [] });
+  expect([monitor.outputs, monitor.trace.y]).toEqual([[], null]);
+  await start(0, 1);
+  await settled(monitor);
+  expect(monitor.outputs.map(({ output }) => output)).toEqual(['Va', 'Vm', 'busFrequency', 'frequencyDeviation']);
+  expect(monitor.plot!.y).toBe(named('Vm'));
 });
 
 it('edits its colors as a mapping, whose values stay the same while they would answer the same', async () => {

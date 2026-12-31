@@ -24,7 +24,7 @@ interface MappingSignal {
   readonly id: string;
   readonly label: string;
   readonly description?: string | undefined;
-  /** Whether it has no values until the next run. */
+  /** Whether the run shown lacks it, so it has no values until the next. */
   readonly later?: boolean;
 }
 
@@ -40,7 +40,7 @@ export interface MappingRow {
   readonly mapping: Mapping | null;
   /** What it reads, by signal and measure. */
   readonly reads: readonly Measure[];
-  /** The signals it reads that no run has recorded yet. */
+  /** The signals it reads that the run shown did not record. */
   readonly nextRun: readonly string[];
   /** The unit of the signal it scales. */
   readonly unit: string;
@@ -67,7 +67,7 @@ export interface MappingGroup {
 
 /** What the controls of a row are marked with, and those of each signal it can read. */
 export const mappingMark = (key: string, signal?: string) => 'mapping:' + key + (signal === undefined ? '' : '=' + signal);
-/** What a mapping reads that no run has recorded yet. */
+/** What a mapping reads that the run shown did not record. */
 export const monitoredNext = (outputs: readonly string[]) => outputs.map(output => signalLabel(output)).join(', ') + ' on next run';
 
 /** The signals `row` can read, to add its mapping or to change it. */

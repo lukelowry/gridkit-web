@@ -1,5 +1,5 @@
 import { fieldOf, monitorOf, referenced, targetOfTable, type SampledField } from 'case';
-import { monitoredOutputs, targetKey, type CaseDocument, type ElementTarget, type WantedOutput } from 'formats';
+import { targetKey, type CaseDocument, type ElementTarget, type WantedOutput } from 'formats';
 import type { Scene, View } from 'latkit';
 import type { Look } from 'mapping';
 import type { Appearance, Preferences } from 'preferences';
@@ -24,6 +24,8 @@ interface MonitorOf {
   palettes(): Look;
   /** The case, whose models say what a run of it can record. */
   document(): CaseDocument;
+  /** The outputs the next run records, by target. */
+  monitored(): ReadonlyMap<string, ReadonlySet<string>>;
 }
 /** What a trace asks of a run's recording. */
 interface Asked { readonly trace: Trace; readonly by: Grouping | null; readonly reference: number | null }
@@ -51,13 +53,14 @@ export class Monitor {
   readonly run = $derived.by(() => this.of.run());
   /** What the run shown records, once it has recorded a row. */
   readonly quantities: readonly Quantity[] = $derived.by(() => this.run?.quantities ?? []);
-  /** All that a run of the case can record, and among it what the run shown did. */
+  readonly #recordable = $derived.by(() => recordableOf(this.of.document()));
+  /** What it can plot: what is monitored, and what the run shown recorded. */
   readonly outputs: readonly Recordable[] = $derived.by(() => {
-    const recorded = new Map(this.quantities.map(quantity => [quantity.key, quantity]));
-    const known = recordableOf(this.of.document()).map(output => {
+    const recorded = new Map(this.quantities.map(quantity => [quantity.key, quantity])), monitored = this.of.monitored();
+    const known = this.#recordable.flatMap(output => {
       const quantity = recorded.get(output.key);
       recorded.delete(output.key);
-      return quantity ?? output;
+      return quantity ?? (monitored.get(targetKey(targetOfTable(output.scope)))?.has(output.output) ? output : []);
     });
     return [...known, ...recorded.values()];
   });
@@ -69,15 +72,10 @@ export class Monitor {
   /** What a run has to record of what its user chose. */
   readonly wanted = $derived.by((): readonly WantedOutput[] => {
     const { x, y, color } = this.#keys, chosen = [x, y, color];
-    return this.outputs.filter(({ key }) => chosen.includes(key)).map(({ scope, output }) => ({ ...targetOfTable(scope), output: monitorOf(output) }));
+    return this.#recordable.filter(({ key }) => chosen.includes(key)).map(({ scope, output }) => ({ ...targetOfTable(scope), output: monitorOf(output) }));
   });
-  readonly #defaults = $derived.by(() => monitoredOutputs(this.of.document()));
-  /** Whether `output` waits for the next run to record it. */
-  later(output: Recordable) {
-    const { run } = this;
-    return run && (run.busy || run.recorded) ? run.recorded && !isRecorded(output)
-      : !this.#defaults.get(targetKey(targetOfTable(output.scope)))?.has(monitorOf(output.output));
-  }
+  /** Whether the run shown lacks `output`, which waits for the next. */
+  later(output: Recordable) { return !!this.run?.recorded && !isRecorded(output); }
   /** What is to be drawn: the trace, once the run has recorded it. */
   readonly #recorded = $derived.by(() => recordedOf(this.trace));
   readonly display = $derived.by(() => this.#recorded ? displayOf(this.#recorded, this.options.display) : { canGroup: false, grouped: false, canFillToZero: false });

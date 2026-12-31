@@ -1,6 +1,6 @@
 import * as z from 'zod';
 import type { CaseDocument } from './document.js';
-import { targetKey, type ElementTarget } from './elements.js';
+import type { ElementTarget } from './elements.js';
 import { busMonitors, outputIds } from './network.js';
 import type { Models } from './models.js';
 
@@ -20,21 +20,6 @@ function defaults(collection: 'buses' | 'devices', available: ReturnType<typeof 
   if (collection === 'buses') return [outputIds.angle, outputIds.voltage];
   return available.some(f => f.name === outputIds.speedDeviation)
     ? [outputIds.speedDeviation] : [];
-}
-
-export function monitoredOutputs(document: CaseDocument): ReadonlyMap<string, ReadonlySet<string>> {
-  const targets = new Map<string, Set<string>>();
-  for (const collection of ['buses', 'devices'] as const) {
-    const all = new Set<string>();
-    targets.set(targetKey({ collection }), all);
-    for (const target of document.targets) {
-      if (target.collection !== collection) continue;
-      const names = new Set<string>(defaults(collection, recordableOutputs(target, document.models)));
-      targets.set(targetKey(target), names);
-      for (const name of names) all.add(name);
-    }
-  }
-  return targets;
 }
 
 /** What a solver file calls the elements of `target`: every bus is a Bus, and a device its class. */

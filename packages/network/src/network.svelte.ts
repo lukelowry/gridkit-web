@@ -1,7 +1,7 @@
 import {
-  grouped, measureOf, measureUnit, monitorOf, sampledName, signalAvailable, signalLabel, spreadOf, type OpenCase, type OpenState, type SampledField,
+  grouped, measureOf, measureUnit, monitorOf, sampledName, signalLabel, spreadOf, type OpenCase, type OpenState, type SampledField,
 } from 'case';
-import { monitoredOutputs, targetKey, type FieldInfo, type Partition, type WantedOutput } from 'formats';
+import { targetKey, type FieldInfo, type Partition, type WantedOutput } from 'formats';
 import { checkMapping, defaultMapping, fieldOfMapping, type Mapping, type MappingGroup, type MappingRow, type SignalValues } from 'mapping';
 import type { Appearance } from 'preferences';
 import type { RunSession } from 'run';
@@ -25,6 +25,8 @@ export interface NetworkInput {
   site(): { readonly network?: NetworkSite | undefined; readonly geography?: Readonly<Record<string, MapStyle>> | undefined };
   /** The run shown, whose outputs its marks can be mapped by. */
   run(): Pick<RunSession, 'outputsByTarget' | 'extent' | 'watch'> | null;
+  /** The outputs the next run records, by target. */
+  monitored(): ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 /** How a case is drawn: what its buses and branches are mapped by, and the scene that makes. */
@@ -116,19 +118,20 @@ export class Network {
     return { buses: of('buses'), branches: of('branches') };
   });
 
-  /** A row for each property of its marks, whether anything is mapped to it or not. */
+  /** A row for each property of its marks, whether anything is mapped to it or not. Of a run it offers what is monitored. */
   readonly groups = $derived.by((): readonly MappingGroup[] => {
-    const { document } = this.opened, mapped = this.#mapped, run = this.input.run(), monitored = run?.outputsByTarget ?? monitoredOutputs(document);
+    const { document } = this.opened, mapped = this.#mapped, run = this.input.run(), monitored = this.input.monitored();
+    const recorded = run?.outputsByTarget.size ? run.outputsByTarget : null;
     return marksOf(document).map(mark => {
-      const { name, target } = marks[mark], key = targetKey(target), outputs = run?.outputsByTarget.get(key), held = monitored.get(key);
-      const signals = [...mapped.signals[mark].values()].filter(({ id }) => signalAvailable(id, outputs));
-      const there = readable(mapped, mark, () => !!run);
-      /** Whether a signal waits for the next run to record it. */
-      const later = (id: string) => { const output = sampledName(id); return output !== null && !held?.has(output); };
+      const { name, target } = marks[mark], key = targetKey(target), held = recorded?.get(key), next = monitored.get(key);
+      const there = readable(mapped, mark, (_, output) => !!run && !!(recorded ? held : next)?.has(output));
+      const signals = [...mapped.signals[mark].values()].filter(({ id }) => { const output = sampledName(id); return output === null || held?.has(output) || next?.has(output); });
+      /** Whether the run shown lacks a signal, which waits for the next. */
+      const later = (id: string) => { const output = sampledName(id); return !!recorded && output !== null && !held?.has(output); };
       const row = (property: NetworkProperty): MappingRow => {
         const { path, title } = property, own = mapped.own[mark]?.[path], inherits = inherited(mapped, mark, property).find(there);
         const mapping = own?.kind === 'off' ? null : own ?? inherits ?? null, field = fieldOfMapping(mapping);
-        const reads = field && signalAvailable(measureOf(field).output, outputs) ? [measureOf(field)] : [], [read] = reads;
+        const reads = field ? [measureOf(field)] : [], [read] = reads;
         const labelOfSignal = (id: string) => (partitioned(id) ? mapped.signals[mark].get(id)?.label : undefined) ?? signalLabel(id);
         return {
           key: `${mark}/${path}`, property, name: title[0]!.toUpperCase() + title.slice(1), label: `${name} ${title}`, mapping, reads,

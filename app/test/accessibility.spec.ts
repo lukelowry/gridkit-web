@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 import { small, completedRun } from './fixtures/completed-run.js';
-import { caseCommand, json, openFiles, closeMappings, editMapping, mappingPicker, openCurve, openDock, plotScale, plotSignal, showSection, showTable, runCase } from './app.js';
+import { caseCommand, json, openFiles, closeMappings, editMapping, mappingPicker, openCurve, monitorSignals, openDock, plotScale, plotSignal, showSection, showTable, runCase } from './app.js';
 
 async function accessible(page: Page, surface: string) {
   const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
@@ -120,6 +120,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const results = page.getByRole('region', { name: 'Results', exact: true });
     await expect(results.locator('canvas')).toHaveAttribute('aria-busy', 'false');
     await accessible(page, 'Results');
+    await monitorSignals(page, 'Branch', 'p1');
     await plotSignal(page, 'Y', 'p1', 'Branch');
     await accessible(page, 'A signal on the next run');
     await plotSignal(page, 'Y', 'Vm', 'Bus');

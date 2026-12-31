@@ -25,7 +25,7 @@
     const colors = (Object.entries(traceColors) as [MonitorOptions['colorBy'], string][]).map(([colorBy, label]) => ({
       label, checked: !trace.color && options.colorBy === colorBy, run: () => { monitor.configure({ colorBy }); monitor.select({ color: null }); } }));
     return [
-      picker('y', trace.x ? [time('y')] : [], 'Time', y, () => true),
+      picker('y', trace.x ? [time('y')] : [], trace.x ? 'Time' : 'None', y, () => true),
       picker('x', [time('x')], 'Time', x, x => !!traced(trace, { x })),
       picker('color', colors, traceColors[options.colorBy], color, color => canColor(trace, color)),
     ];

@@ -69,7 +69,7 @@
   });
 
   /** What is chosen along the axes that the run did not record. */
-  const missing = $derived(run.recorded ? [trace.y, trace.x].filter(output => output !== null).filter(output => monitor.later(output)) : []);
+  const missing = $derived([trace.y, trace.x].flatMap(output => output && monitor.later(output) ? [output.output] : []));
   const drawable = $derived(!recording.error && (!!plot || !recording.opening));
   const canPlay = $derived(run.recorded && drawable);
   // State can still read individual samples when the browser cannot open a plot recording.
@@ -126,7 +126,7 @@
     {#key attempt}
       <ResultsPlot bind:this={plotView} {monitor} {...pointed} ontimerange={range => { shown = range; }} onretry={retryPlot} />
     {/key}
-    {#if missing.length}<p class="missing">{monitoredNext(missing.map(({ output }) => output))}</p>{/if}
+    {#if missing.length}<p class="missing">{monitoredNext(missing)}</p>{/if}
   </div>
   <div class="playback" bind:offsetHeight={playbackHeight}>
     <IconButton label={clock.playing ? 'Pause' : 'Play'} icon={clock.playing ? 'pause' : 'play'}

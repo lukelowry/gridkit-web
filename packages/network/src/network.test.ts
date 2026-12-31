@@ -1,11 +1,11 @@
 import type { WantedOutput } from 'formats';
 import fixture from 'formats/test/small.case.json';
 import { expect, it, vi } from 'vitest';
-import { openState, testNetwork } from '../test/network.js';
+import { openState, outputsOf, testNetwork } from '../test/network.js';
 
 const partition = { name: 'Network', partitions: [{ name: 'East', internal: [1] }, { name: 'West', internal: [2] }] };
-const runOf = (outputs: Readonly<Record<string, readonly string[]>>) => ({
-  outputsByTarget: new Map(Object.entries(outputs).map(([key, names]) => [key, new Set(names)])),
+const runOf = (outputs: Parameters<typeof outputsOf>[0]) => ({
+  outputsByTarget: outputsOf(outputs),
   extent: vi.fn(async () => [0, 1] as const), watch: vi.fn(),
 });
 
@@ -49,6 +49,22 @@ it('maps a property, puts back what it inherits, and turns that off too', async 
   expect(resets()).toEqual([false, true]);
 });
 
+it('offers of a run only what is monitored, or what the run shown recorded', async () => {
+  type Row = Awaited<ReturnType<typeof testNetwork>>['row'];
+  const offered = (row: Row, key: string) => row(key).choices().flatMap(({ items }) => items).filter(({ id }) => /^(mon|derived)\./.test(id)).map(({ id, later }) => id + (later ? ' later' : ''));
+  const before = await testNetwork({ monitored: { buses: ['Vm', 'Va', 'busFrequency'] } });
+  expect(offered(before.row, 'buses/radius')).toEqual(['mon.Vm', 'mon.Va', 'derived.busFrequency']);
+  expect(offered(before.row, 'branches/width')).toEqual([]);
+  // The run shown holds Vr, which the next will not record, and lacks Vm, which it will.
+  const after = await testNetwork({ monitored: { buses: ['Vm'] }, run: runOf({ buses: ['Vr'] }) });
+  expect(offered(after.row, 'buses/radius')).toEqual(['mon.Vr', 'mon.Vm later']);
+  expect(after.row('buses/color')).toMatchObject({ mapping: { field: 'params.kv' }, nextRun: [] });
+  // One that has yet to record a row is taken to record what is monitored.
+  const starting = await testNetwork({ monitored: { buses: ['Vm'] }, run: runOf({}) });
+  expect(offered(starting.row, 'buses/radius')).toEqual(['mon.Vm']);
+  expect(starting.row('buses/color')).toMatchObject({ mapping: { field: 'mon.Vm' }, nextRun: [] });
+});
+
 it('keeps a mapping of what no run records yet, and asks the next to record it', async () => {
   const { network, row } = await testNetwork(), outputs = (wanted: readonly WantedOutput[]) => wanted.map(({ output }) => output);
   row('branches/width').choose('mon.p1');
@@ -61,7 +77,7 @@ it('keeps a mapping of what no run records yet, and asks the next to record it',
 });
 
 it('reads the extent of a signal where it is: in the run shown, or in the case', async () => {
-  const { signal } = new AbortController(), run = runOf({ 'buses/Bus': ['Vm'] }), { row } = await testNetwork({ run });
+  const { signal } = new AbortController(), run = runOf({ buses: ['Vm'] }), { row } = await testNetwork({ run });
   const { values, mapping } = row('buses/color');
   expect(mapping).toMatchObject({ field: 'mon.Vm' });
   expect(await values.extent({ field: 'mon.Vm', magnitude: false, domain: 'all' }, signal)).toEqual([0, 1]);

@@ -1,4 +1,4 @@
-import type { WantedOutput } from 'formats';
+import { targetKey, type WantedOutput } from 'formats';
 import { testModels } from 'formats/test/models.ts';
 import { expect, it } from 'vitest';
 import { openStudy } from '../test/study.js';
@@ -16,6 +16,8 @@ it('records the defaults or what the solver file says, and what is mapped', asyn
   signal('Derived', 'Bus frequency').toggle!();
   expect(study.value.monitors).toEqual({ Bus: { '*': ['Vm'] } });
   expect(checked()).toEqual({ Bus: ['Vm'], Derived: [], Branch: ['p1'], FutureDevice: [] });
+  expect(plan.outputsByTarget).toEqual(new Map([[targetKey({ collection: 'buses' }), new Set(['Vm'])],
+    [targetKey({ collection: 'devices', class: 'Branch' }), new Set(['p1'])], [targetKey({ collection: 'devices', class: 'FutureDevice' }), new Set()]]));
   expect(signal('Branch', 'p1')).toMatchObject({ checked: true, mapped: true, toggle: undefined });
   expect(signal('Bus', 'Va').description).toBe('Add Va and both frequencies');
   signal('Bus', 'Vm').toggle!();
@@ -26,6 +28,8 @@ it('shows a signal of some elements as mixed, and refuses monitors that cannot b
   const { plan, study } = await openStudy({ file: { tmax: 1, dt_monitor: 0.01, events: [], monitors: { Bus: { 1: ['Va', 'Vm'] } } } });
   const vm = () => plan.groups[0]!.signals.find(signal => signal.name === 'Vm')!;
   expect([vm().checked, plan.bytes]).toEqual(['mixed', 2424]);
+  // One that some elements record is there to map, with what derives of it.
+  expect([...plan.outputsByTarget.get(targetKey({ collection: 'buses' }))!].sort()).toEqual(['Va', 'Vm', 'busFrequency', 'frequencyDeviation']);
   vm().toggle!();
   expect([vm().checked, plan.bytes]).toEqual([true, 3232]);
   study.update({ ...study.value, monitors: { Bus: { '*': 'Vm' } } });

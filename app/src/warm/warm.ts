@@ -16,7 +16,7 @@ export async function warm(workspace: Workspace, life: AbortSignal) {
   try {
     const drawings = (['earth', 'plane'] as const).map(coordinates => new Network({
       opened, appearance, preferences: { ...preferences, value: { ...value, coordinates } },
-      site: () => workspace.site, state: () => null, partition: () => null, run: () => null,
+      site: () => workspace.site, state: () => null, partition: () => null, run: () => null, monitored: () => new Map(),
     }));
     const [{ look, map }] = drawings as [Network], geography = map && await loadGeography(map.url);
     const networks = drawings.flatMap(network => [null, [{ table: quantity.scope, output: quantity.output }]].map(recorded => network.draw({ recorded, geography })));

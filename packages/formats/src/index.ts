@@ -20,7 +20,7 @@ export { defaultStudy, durationOf, intervalOf, issueLabel, settingsIssues, solve
 export type { StudyIssue } from './settings.js';
 export { checkEvents, commandFor, editEvent, eventsError, eventsOf, eventTypes, withEvent } from './events.js';
 export type { EventEdit, StudyEvent } from './events.js';
-export { monitorClasses, monitoredOutputs, monitorsOf, recordableOutputs } from './monitors.js';
+export { monitorClasses, monitorsOf, recordableOutputs } from './monitors.js';
 export type { Monitors, WantedOutput } from './monitors.js';
 
 export { equal, freezeJson, record, type JsonObject } from './json.js';

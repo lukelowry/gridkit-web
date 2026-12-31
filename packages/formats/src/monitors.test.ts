@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { emptyCase, testDocument, testState } from '../test/inputs.js';
-import { monitorClasses, monitoredOutputs, monitorsOf, recordableOutputs } from './monitors.js';
+import { monitorClasses, monitorsOf, recordableOutputs } from './monitors.js';
 import { parseCase } from '../test/files.js';
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { testModels } from '../test/models.js';
-import { stateFields, targetKey } from 'formats';
+import { stateFields } from 'formats';
 import { Models, modelsSchema } from './models.js';
 
 const loadCase = (name: string) => parseCase(readFileSync(new URL(`../../../library/cases/${name}/${name}.case.json`, import.meta.url), 'utf8'));
@@ -27,14 +27,6 @@ it('selects every bus class under Bus, as GridKit does', () => {
   const mixed = monitorsOf(document, [{ collection: 'buses', class: 'BusInfinite', output: 'Vr' }]);
   expect(mixed.Bus).toEqual({ '*': ['Va', 'Vm', 'Vr'] });
   expect(monitorClasses(document, [], mixed).columns).toBe(6);
-});
-
-it('derives the defaults from model outputs without inspecting each device', () => {
-  const document = testDocument(ieee39, testModels);
-  const outputs = monitoredOutputs(document);
-  expect(outputs.get(targetKey({ collection: 'buses' }))).toEqual(new Set(['Va', 'Vm']));
-  expect(outputs.get(targetKey({ collection: 'devices', class: 'Branch' }))).toEqual(new Set());
-  expect(outputs.get(targetKey({ collection: 'devices', class: 'Genrou' }))).toEqual(new Set(['omega']));
 });
 
 it('records what is mapped of the elements they name, and only outputs their models have', () => {

@@ -118,6 +118,17 @@ export async function editMapping(page: Page, mark: string, property: string) {
   return editor;
 }
 
+/** Has the next run record `signals` of a class, from the dock's Config. */
+export async function monitorSignals(page: Page, scope: string, ...signals: string[]) {
+  const group = (await openDock(page, 'Config')).locator('details').filter({ has: page.locator('summary').getByText(scope, { exact: true }) });
+  if (!await group.evaluate((details: HTMLDetailsElement) => details.open)) await group.locator('summary').click();
+  for (const signal of signals) {
+    const button = group.getByRole('button', { name: new RegExp('^' + signal + '\\b') });
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+  }
+}
+
 /** Opens what the plot can draw along an axis or by color. */
 export async function plotMenu(page: Page, property: 'Y' | 'X' | 'Color') {
   const dock = await openDock(page, 'Results');

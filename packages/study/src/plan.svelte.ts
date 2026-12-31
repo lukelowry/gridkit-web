@@ -1,4 +1,5 @@
-import { monitorClasses, outputIds, type WantedOutput } from 'formats';
+import { targetOfTable } from 'case';
+import { monitorClasses, outputIds, targetKey, type WantedOutput } from 'formats';
 import { derivedOutputs, recordingBytes, recordingFits, type Derived } from 'solver';
 import type { StudyEditor } from './editor.svelte.js';
 
@@ -24,6 +25,11 @@ export class MonitorPlan {
   /** What it records for the mappings. */
   readonly wanted = $derived.by(() => this.mapped());
   readonly #classes = $derived.by(() => monitorClasses(this.study.opened.document, this.wanted, this.#monitors));
+  /** The outputs it records of any element, by target, as a run lists what it did record. */
+  readonly outputsByTarget: ReadonlyMap<string, ReadonlySet<string>> = $derived.by(() => new Map(this.#classes.groups.map(({ scope, variables }) => {
+    const names = variables.filter(({ checked }) => checked).map(({ name }) => name), derives = scope === 'Bus' && names.includes(outputIds.angle);
+    return [targetKey(targetOfTable(scope)), new Set([...names, ...derives ? derivedOutputs.map(({ output }) => output) : []])];
+  })));
 
   readonly issue = $derived.by(() => {
     const { selection, columns } = this.#classes;

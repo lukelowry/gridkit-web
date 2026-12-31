@@ -2,7 +2,7 @@ import { test, expect, type Page, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import fixture from '../../library/cases/IEEE39/IEEE39.case.json' with { type: 'json' };
 import { small, completedRun, engineFile, runningRun, runs } from './fixtures/completed-run.js';
-import { addCurvePoint, smoothCurve, closeDialog, openCurve, caseCommand, dockCommand, inputMenu, json, mappingMenu, mappingRow, openFiles, closeMappings, editMapping, openDock, plotMenu, plotSignal, reload, showSection, showTable, runCase } from './app.js';
+import { addCurvePoint, smoothCurve, closeDialog, openCurve, caseCommand, dockCommand, inputMenu, json, mappingMenu, mappingRow, openFiles, closeMappings, editMapping, monitorSignals, openDock, plotMenu, plotSignal, reload, showSection, showTable, runCase } from './app.js';
 
 async function openCase(page: Page, value: unknown = fixture) {
   await page.goto('/');
@@ -115,7 +115,7 @@ test('Export draws the network, with the plot of a run beside it, and leaves the
   }
 });
 
-test('Config and the plot choose what the next run records', async ({ page }) => {
+test('the plot offers what Config monitors and what the run shown recorded', async ({ page }) => {
   const run = await completedRun(page);
   await openCase(page, small);
   const start = page.getByRole('button', { name: 'Run simulation', exact: true });
@@ -150,6 +150,13 @@ test('Config and the plot choose what the next run records', async ({ page }) =>
   await toggle('Vm').click();
   await runCase(page);
   await expect(picker).toHaveAccessibleName('Plot Y: Vm');
+  const offered = () => plot.getByRole('menuitemradio').evaluateAll(items => items.map(item => item.querySelector('.c-action__label')!.textContent + (item.hasAttribute('data-muted') ? ' later' : '')));
+  await picker.click();
+  await expect(plot.getByRole('menuitem')).toHaveText([/Bus/, /Derived/, /Scale/]);
+  await plot.getByRole('menuitem', { name: 'Bus', exact: true }).click();
+  await expect.poll(offered).toEqual(['Va', 'Vm']);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
 
   await openDock(page, 'Config');
   await toggle('Va').click();
@@ -163,10 +170,15 @@ test('Config and the plot choose what the next run records', async ({ page }) =>
   await expect(toggle('Vr')).toHaveCount(0);
   await expect(bus).toHaveText('Bus 2 / 4');
 
-  // What the run did not record waits for the next, and nothing draws in its place.
+  // What the run did not record waits for the next, and nothing draws in its place. What it did stays though Config leaves it out.
   await openDock(page, 'Results');
   await picker.click();
+  await expect(plot.getByRole('menuitem')).toHaveText([/Bus/, /Branch/, /Derived/, /Scale/]);
+  await plot.getByRole('menuitem', { name: 'Branch', exact: true }).click();
+  await expect.poll(offered).toEqual(['p1 later']);
+  await page.keyboard.press('Escape');
   await plot.getByRole('menuitem', { name: 'Bus', exact: true }).click();
+  await expect.poll(offered).toEqual(['Va', 'Vm', 'Vr later']);
   await expect(show('Vm')).toBeChecked();
   await expect(show('Vr')).toHaveAttribute('title', /Vr on next run$/);
   await show('Vr').click();
@@ -199,29 +211,30 @@ test('Config and the plot choose what the next run records', async ({ page }) =>
   await expect(toggle('Va')).toBeEnabled();
 });
 
-test('a signal mapped before a run is recorded, whatever Config selects, and stays over a reload', async ({ page }) => {
+test('what Config monitors can be mapped before a run, and stays mapped and monitored over a reload', async ({ page }) => {
   const run = await completedRun(page);
   await openCase(page, small);
-  await (await openDock(page, 'Config')).locator('summary').filter({ hasText: 'Bus' }).click();
-  await page.getByRole('button', { name: /^Vr\b/ }).click();
   const results = await openDock(page, 'Results');
   await expect(results.getByText('No results', { exact: true })).toBeVisible();
+  await expect((await plotMenu(page, 'Y')).getByRole('menuitem', { name: 'Branch', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect((await mappingMenu(page, 'Branch', 'Color')).getByRole('group', { name: 'Monitor', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await monitorSignals(page, 'Branch', 'p1', 'p2', 'q1');
   await plotSignal(page, 'Y', 'p1', 'Branch');
   await plotSignal(page, 'Color', 'q1', 'Branch');
   await (await mappingMenu(page, 'Branch', 'Color')).getByRole('group', { name: 'Monitor', exact: true }).getByRole('menuitemradio', { name: 'p2', exact: true }).click();
   await reload(page, { plot: { y: expect.stringContaining('p1'), color: expect.stringContaining('q1') }, mappings: { branches: { color: { field: 'mon.p2' } } } });
   await openDock(page, 'Results');
-  await expect(results.getByRole('button', { name: 'Plot Y: p1 on next run', exact: true })).toBeVisible();
-  await expect(results.getByRole('button', { name: 'Plot Color: q1 on next run', exact: true })).toBeVisible();
+  await expect(results.getByRole('button', { name: 'Plot Y: p1', exact: true })).toBeVisible();
+  await expect(results.getByRole('button', { name: 'Plot Color: q1', exact: true })).toBeVisible();
   await runCase(page);
   await expect.poll(run.submitted).toBe(1);
-  expect(run.taken[0]!.monitors).toEqual({ Bus: { '*': ['Va', 'Vm', 'Vr'] }, Branch: { '*': ['p1', 'p2', 'q1'] } });
+  expect(run.taken[0]!.monitors).toEqual({ Bus: { '*': ['Va', 'Vm'] }, Branch: { '*': ['p1', 'p2', 'q1'] } });
   await expect(results.locator('canvas')).toHaveAttribute('aria-busy', 'false');
   await expect(results.locator('canvas')).toHaveAccessibleName(/^Active power into bus 1 plot/);
   await expect(results.getByRole('button', { name: 'Plot Color: q1', exact: true })).toBeVisible();
-  await expect(results.locator('.earlier')).toHaveCount(0);
-  // Its results stay those of the solver file when it is no longer plotted.
-  await plotSignal(page, 'Y', 'Vm', 'Bus');
   await expect(results.locator('.earlier')).toHaveCount(0);
 });
 
@@ -619,18 +632,22 @@ test('starting a run and hiding the dock preserves playback, size and the mappin
   await closeMappings(page);
 });
 
-test('a mapping of a recordable output waits for a run and the recording supplies its values', async ({ page }) => {
+test('a mapping of a monitored output waits for a run and the recording supplies its values', async ({ page }) => {
   const run = await completedRun(page);
   await openCase(page, small);
   await showTable(page, 'State');
   await page.getByRole('button', { name: 'Columns', exact: true }).click();
   await page.getByRole('button', { name: 'Show Monitor Vr', exact: true }).click();
   await page.keyboard.press('Escape');
-  // An output with no values yet, which the case does not monitor, reads grayed and can still be chosen.
+  // Only what is monitored is there to choose, though no run has given it values.
   const monitor = async () => (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: 'Monitor', exact: true });
   let outputs = await monitor();
-  await expect(outputs.getByRole('menuitemradio', { name: 'Vm', exact: true })).not.toHaveAttribute('data-muted');
-  await expect(outputs.getByRole('menuitemradio', { name: 'Vr', exact: true })).toHaveAttribute('data-muted', 'true');
+  await expect(outputs.getByRole('menuitemradio')).toHaveText(['Vm', 'Va']);
+  await page.keyboard.press('Escape');
+  await monitorSignals(page, 'Bus', 'Vr');
+  outputs = await monitor();
+  await expect(outputs.getByRole('menuitemradio')).toHaveText(['Vr', 'Vm', 'Va']);
+  await expect(outputs.locator('[data-muted]')).toHaveCount(0);
   await outputs.getByRole('menuitemradio', { name: 'Vr', exact: true }).click();
   expect(run.submitted()).toBe(0);
   await runCase(page);
@@ -643,6 +660,7 @@ test('a mapping of a recordable output waits for a run and the recording supplie
     return cells[heads.findIndex(head => head.trim() === 'Vr')];
   }).toMatch(/^-?\d/);
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
+  await monitorSignals(page, 'Bus', 'Vi');
   await mapBusColor(page, 'Monitor', 'Vi');
   const pending = await mappingRow(page, 'Bus', 'Color');
   await expect(pending).toHaveAttribute('title', 'Vi on next run');
@@ -779,7 +797,7 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await expect(details).toContainText('τ = 20 ms');
   await details.getByRole('button', { name: 'Close', exact: true }).click();
   const busColor = await mappingMenu(page, 'Bus', 'Color');
-  await expect(busColor.getByRole('group', { name: 'Derived' })).toHaveCount(0);
+  await expect(busColor.getByRole('group', { name: 'Derived' }).getByRole('menuitemradio')).toHaveText(['Bus frequency (Hz)', 'Frequency deviation (Hz)']);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await runCase(page);
