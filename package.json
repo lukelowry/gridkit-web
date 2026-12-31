@@ -14,13 +14,13 @@
     "verify:web": "node deploy/release/verify.ts"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^7.3.2",
-    "@types/node": "^24.19.4",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@types/node": "^26.6.12",
     "svelte": "catalog:",
-    "svelte-check": "^4.3.6",
-    "typescript": "^5.9.3",
-    "vite": "^8.4.0",
-    "vitest": "^4.1.0",
-    "wrangler": "^4.169.1"
+    "svelte-check": "^4.8.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
   }
 }

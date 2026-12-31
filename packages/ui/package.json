@@ -12,7 +12,7 @@
     "./styles.css": "./src/styles.css"
   },
   "dependencies": {
-    "@tanstack/svelte-virtual": "^3.13.47",
+    "@tanstack/svelte-virtual": "^3.14.4",
     "svelte": "catalog:"
   }
 }

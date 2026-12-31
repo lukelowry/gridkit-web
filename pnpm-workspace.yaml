@@ -6,7 +6,7 @@ disallowWorkspaceCycles: true
 catalog:
   '@msgpack/msgpack': ^3.1.3
   latkit: 0.22.0
-  svelte: ^5.57.1
+  svelte: ^5.63.0
   zod: ^4.0.0
 # CI and Corepack select pnpm. Keep the lockfile readable by GitHub's dependency graph.
 pmOnFail: ignore
