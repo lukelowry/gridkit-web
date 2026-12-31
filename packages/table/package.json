@@ -1,0 +1,21 @@
+{
+  "name": "table",
+  "private": true,
+  "type": "module",
+  "sideEffects": [
+    "*.svelte"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./*.svelte": "./src/*.svelte"
+  },
+  "dependencies": {
+    "case": "workspace:*",
+    "formats": "workspace:*",
+    "preferences": "workspace:*",
+    "solver": "workspace:*",
+    "svelte": "catalog:",
+    "ui": "workspace:*",
+    "zod": "catalog:"
+  }
+}

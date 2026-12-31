@@ -16,10 +16,10 @@
 Run [GridKit](https://github.com/ORNL/GridKit) simulations [online](https://app.gridkit.us/), [host the static app](deploy/README.md) or run locally with Docker.
 
 ```sh
-docker compose up --build
+docker compose up
 ```
 
-Open [gridkit.localhost:8080](http://gridkit.localhost:8080) to run IEEE39, WECC240 or your own [local cases](library/README.md).
+Open [gridkit.localhost:8080](http://gridkit.localhost:8080).
 
 ## Citation
 

@@ -1,8 +1,11 @@
-import { collections, type JsonObject } from './case.js';
-import { identifierOf, type CaseDocument, type ElementRecord } from './document.js';
-import { branch, portsOf } from './connections.js';
-import { targetOf } from './fields.js';
-import type { CaseIssue, ReadinessIssue } from './case-file.js';
+import type { CaseDocument } from './document.js';
+import { collections, identifierOf, portsOf, targetOf, type ElementRecord, type ElementRef } from './elements.js';
+import type { JsonObject } from './json.js';
+import { branch, busClasses } from './network.js';
+
+interface ReadinessIssue { readonly field: string; readonly message: string }
+/** What keeps a case from running: a problem of one element, or of the case where `ref` is null. */
+export interface CaseIssue extends ReadinessIssue { readonly ref: ElementRef | null }
 
 export function baseIssues(value: { freq_base?: number | undefined; va_base?: number | undefined }): ReadinessIssue[] {
   return (['freq_base', 'va_base'] as const).flatMap(field =>
@@ -12,7 +15,7 @@ export function baseIssues(value: { freq_base?: number | undefined; va_base?: nu
 function elementIssues(document: CaseDocument, row: ElementRecord): ReadinessIssue[] {
   if (row.ref.collection === 'signals') return [];
   const kind = String(row.value.class), isBus = row.ref.collection === 'buses';
-  if (isBus && !document.network.busClasses.has(kind))
+  if (isBus && !busClasses.has(kind))
     return [{ field: 'class', message: `Unknown model: ${kind}.` }];
   const issues: ReadinessIssue[] = [];
   const params = row.value.params as JsonObject, definitions = document.ports(targetOf(row)), ports = portsOf(row);

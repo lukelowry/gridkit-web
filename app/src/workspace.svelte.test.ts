@@ -1,0 +1,115 @@
+import { smallCase } from 'case/test/case.ts';
+import { pickedCases, type LibraryCase, type Reading } from 'library';
+import { expect, it, vi } from 'vitest';
+import { testLibrary, testWorkspace } from '../test/workspace.js';
+
+it('opens once, keeps the case until it is closed, and keeps its solver', async () => {
+  const { app, worker, host } = testWorkspace(), source = { files: [smallCase()] };
+  const first = app.openCase(source);
+  expect(app.opening.busy).toBe(true);
+  expect(app.session).toBeNull();
+  expect(await app.openCase(source)).toBe(false);
+  expect(await first).toBe(true);
+  const session = app.session!, solver = app.solver.value;
+  const stop = vi.spyOn(session.simulation, 'close'), close = vi.spyOn(session.opened, 'close');
+  session.study.setField('tmax', 15);
+  session.views.query = 'bus';
+  const other = new File(['{}'], 'other.solver.json'), read = vi.spyOn(other, 'text');
+  expect(await app.openCase({ files: [other] })).toBe(false);
+  expect(read).not.toHaveBeenCalled();
+  expect(worker).toHaveBeenCalledOnce();
+  expect(app.session).toBe(session);
+  expect(session.study.value.tmax).toBe(15);
+
+  app.closeCase();
+  app.closeCase();
+  expect(stop).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+  expect(app.session).toBeNull();
+  expect(host.focus).toHaveBeenLastCalledWith('welcome');
+  expect(await app.openCase(source)).toBe(true);
+  expect(app.session).not.toBe(session);
+  expect(app.session!.study.value.tmax).toBe(10);
+  expect(app.session!.views.query).toBe('');
+  expect(app.solver.value).toBe(solver);
+});
+
+it('returns to the landing page after a failed open and allows retry', async () => {
+  const { app } = testWorkspace(), failed = () => app.notices.list.some(({ key }) => key === 'open');
+  expect(await app.openCase({ files: [new File(['{'], 'bad.case.json')] })).toBe(false);
+  expect(app.opening.busy).toBe(false);
+  expect(app.session).toBeNull();
+  expect(failed()).toBe(true);
+  expect(await app.openCase({ files: [smallCase()] })).toBe(true);
+  expect(failed()).toBe(false);
+});
+
+/** A listed case whose reads the test finishes. */
+function slowCase(name = 'example') {
+  const finish: ((file?: File) => void)[] = [];
+  const open = vi.fn(({ signal, progress }: Reading = {}) => new Promise<File>((resolve, reject) => {
+    signal?.addEventListener('abort', () => reject(signal.reason as Error));
+    finish.push(file => { if (file) { progress?.(file.size); resolve(file); } else reject(new Error('Library unavailable.')); });
+  }));
+  const entry: LibraryCase = { ...pickedCases([smallCase()])[0]!, name: name + '.case.msgpack', stem: name, open };
+  return { entry, open, finish };
+}
+
+it.each(['cancel', 'dispose'])('discards a late library response after %s', async action => {
+  const { entry, open, finish } = slowCase(), { app, worker } = testWorkspace({ library: testLibrary(entry) }), request = new AbortController();
+  const pending = app.openCase({ entry }, { signal: request.signal });
+  await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
+  if (action === 'cancel') request.abort(); else app.dispose();
+  finish[0]!(smallCase());
+  expect(await pending).toBe(false);
+  expect(app.session).toBeNull();
+  expect(app.opening.busy).toBe(false);
+  expect(worker).not.toHaveBeenCalled();
+  expect(app.notices.list).toEqual([]);
+  expect(await app.openCase({ files: [smallCase()] })).toBe(action === 'cancel');
+});
+
+it('reads a case once, before its state is chosen, and opens it from there', async () => {
+  const { entry, open, finish } = slowCase(), { app, worker } = testWorkspace(), file = smallCase(), progress = vi.fn();
+  app.opening.read(entry);
+  app.opening.read(entry);
+  expect(app.opening.busy).toBe(false);
+  finish[0]!(file);
+  await vi.waitFor(() => expect(worker).toHaveBeenCalledOnce());
+  expect(app.session).toBeNull();
+  expect(await app.openCase({ entry, state: null }, { progress })).toBe(true);
+  expect(progress).toHaveBeenLastCalledWith(file.size);
+  expect(open).toHaveBeenCalledOnce();
+  expect(worker).toHaveBeenCalledOnce();
+  // What it opened with stays open once the library is gone.
+  app.opening.release();
+  await expect(app.session!.opened.issues()).resolves.toHaveLength(1);
+});
+
+it('drops a case read ahead for another, and one let go, and reads it again when opened', async () => {
+  const one = slowCase(), other = slowCase('other'), { app, worker } = testWorkspace();
+  app.opening.read(one.entry);
+  app.opening.read(other.entry);
+  const aborted = ({ open }: typeof one) => open.mock.calls.map(([reading]) => reading!.signal!.aborted);
+  expect([aborted(one), aborted(other)]).toEqual([[true], [false]]);
+  app.opening.release();
+  expect(aborted(other)).toEqual([true]);
+  const opened = app.openCase({ entry: one.entry });
+  await vi.waitFor(() => expect(one.open).toHaveBeenCalledTimes(2));
+  one.finish[1]!(smallCase());
+  expect(await opened).toBe(true);
+  expect(worker).toHaveBeenCalledOnce();
+});
+
+it('says nothing of a case read ahead that failed until it is opened, then reads it again', async () => {
+  const { entry, open, finish } = slowCase(), { app } = testWorkspace();
+  app.opening.read(entry);
+  finish[0]!();
+  await new Promise(resolve => setTimeout(resolve));
+  expect(app.notices.list).toEqual([]);
+  const again = app.openCase({ entry });
+  await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+  finish[1]!();
+  expect(await again).toBe(false);
+  expect(app.notices.list).toMatchObject([{ key: 'open', text: 'Library unavailable.' }]);
+});

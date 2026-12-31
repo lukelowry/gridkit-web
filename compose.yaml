@@ -1,22 +1,13 @@
 name: gridkit
 
-x-service: &service
-  read_only: true
-  cap_drop: [ALL]
-  security_opt: [no-new-privileges:true]
-  tmpfs: [/tmp]
-  restart: unless-stopped
-
 services:
   web:
-    <<: *service
-    build: {dockerfile: apps/web/Dockerfile}
+    build: {dockerfile: deploy/docker/Dockerfile}
+    # `docker compose up` runs the code as it is now.
+    pull_policy: build
     ports: ["127.0.0.1:8080:8080"]
-
-  gridkit:
-    <<: *service
-    build: {dockerfile: apps/gconnect/Dockerfile, pull: true}
-    volumes: [gridkit:/data]
-
-volumes:
-  gridkit:
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    restart: unless-stopped

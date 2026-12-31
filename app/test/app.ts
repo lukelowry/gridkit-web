@@ -1,0 +1,131 @@
+import { packed as pack } from 'formats/test/files.ts';
+import { expect, type Locator, type Page } from '@playwright/test';
+
+/** The MessagePack of `value`, as a buffer Playwright takes. */
+export const packed = (value: unknown) => Buffer.from(pack(value));
+
+export const json = (name: string, value: unknown) => name.endsWith('.msgpack')
+  ? { name, mimeType: 'application/msgpack', buffer: packed(value) }
+  : { name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) };
+
+/** Picks `files` to open: a case, and the states and solver files beside it. */
+export const openFiles = (page: Page, ...files: ReturnType<typeof json>[]) =>
+  page.getByLabel('Open case files', { exact: true }).setInputFiles(files);
+
+type DockTab = 'Config' | 'Results' | 'Mappings' | 'Model';
+/** Shows the dock's tab `name`, and answers its panel. */
+export async function openDock(page: Page, name: DockTab) {
+  const panel = page.getByRole('region', { name, exact: true });
+  const tab = page.getByRole('tab', { name, exact: true });
+  if (!await tab.isVisible()) await page.getByRole('button', { name: 'Dock', exact: true }).click();
+  if (!await panel.isVisible()) await tab.click();
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/** Closes the dock, which leaves the network the whole workspace. */
+export async function closeDock(page: Page) {
+  const toggle = page.getByRole('button', { name: 'Dock', exact: true });
+  if (await toggle.getAttribute('aria-pressed') === 'true') await toggle.click();
+  await expect(page.getByRole('tablist', { name: 'Dock' })).toBeHidden();
+}
+
+/** Opens the options of the dock's tab `tab`, and answers their menu. */
+export async function dockOptions(page: Page, tab: DockTab) {
+  await openDock(page, tab);
+  const menu = page.getByRole('menu', { name: tab + ' options', exact: true });
+  if (!await menu.isVisible()) await page.getByRole('button', { name: tab + ' options', exact: true }).click();
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** Runs the command `name` of the options of the dock's tab `tab`. */
+export async function dockCommand(page: Page, tab: DockTab, name: string) {
+  await (await dockOptions(page, tab)).getByRole('menuitem', { name, exact: true }).click();
+}
+
+/** Runs the Case menu's command `name`. */
+export async function caseCommand(page: Page, name: string) {
+  await page.getByRole('button', { name: /^Case menu, / }).click();
+  await page.getByRole('menu', { name: 'Case menu', exact: true }).getByRole('menuitem', { name, exact: true }).click();
+}
+
+export async function inputMenu(page: Page, name: 'State' | 'Partition') {
+  await page.getByRole('button', { name: /^Case menu, / }).click();
+  await page.getByRole('menuitem', { name: new RegExp('^' + name) }).click();
+  const menu = page.getByRole('menu', { name, exact: true });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+export async function showSection(dialog: Locator, label: string) {
+  await expect(dialog).toBeVisible();
+  const selector = dialog.getByRole('combobox', { name: / section$/ });
+  if (await selector.isVisible()) await selector.selectOption({ label });
+  else await dialog.getByRole('button', { name: label, exact: true }).click();
+}
+
+export async function mappingPicker(page: Page, mark: string) {
+  const dock = await openDock(page, 'Mappings');
+  const name = 'Add new mapping, ' + mark;
+  const list = dock.getByRole('dialog', { name, exact: true });
+  if (!await list.isVisible()) await dock.getByRole('button', { name, exact: true }).click();
+  await expect(list).toBeVisible();
+  return list;
+}
+
+/** A mapping's row in the dock. */
+export async function mappingRow(page: Page, mark: string, property: string) {
+  return (await openDock(page, 'Mappings')).getByRole('group', { name: mark, exact: true })
+    .locator('summary').filter({ has: page.locator('.c-action__label').getByText(property, { exact: true }) });
+}
+
+/** Opens the signals of a property: from its mapping, or from Add new mapping while it has none. */
+export async function mappingMenu(page: Page, mark: string, property: string) {
+  if (await (await mappingRow(page, mark, property)).count()) await (await editMapping(page, mark, property)).getByRole('button', { name: /^Signal: / }).click();
+  else await (await mappingPicker(page, mark)).getByRole('button', { name: property, exact: true }).click();
+  const menu = page.getByRole('menu', { name: `${mark} ${(property === 'X' ? property : property.toLowerCase())}`, exact: true });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+/** Shows the dock's table of what the case or its state gives each element, and answers its panel. */
+export async function showTable(page: Page, name: 'Model' | 'State') {
+  const panel = await openDock(page, 'Model'), pressed = String(name === 'State');
+  const state = panel.getByRole('group', { name: 'Table controls' }).getByRole('button', { name: 'State', exact: true });
+  if (await state.getAttribute('aria-pressed') !== pressed) await state.click();
+  await expect(state).toHaveAttribute('aria-pressed', pressed);
+  return panel;
+}
+
+export async function editMapping(page: Page, mark: string, property: string) {
+  const dock = await openDock(page, 'Mappings');
+  const group = dock.getByRole('group', { name: mark, exact: true });
+  const editor = group.getByRole('region', { name: mark + ' ' + (property === 'X' ? property : property.toLowerCase()), exact: true });
+  if (!await editor.isVisible()) await (await mappingRow(page, mark, property)).click();
+  await expect(editor).toBeVisible();
+  return editor;
+}
+
+export async function openCurve(editor: Locator) {
+  await editor.getByRole('button', { name: /^Curve: / }).click();
+  const curve = editor.getByRole('dialog', { name: / curve$/ });
+  await expect(curve).toBeVisible();
+  return curve;
+}
+
+export async function closeDialog(dialog: Locator) {
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
+export async function closeMappings(page: Page) {
+  await dockCommand(page, 'Mappings', 'Close dock');
+  await expect(page.getByRole('region', { name: 'Mappings', exact: true })).toHaveCount(0);
+}
+
+export async function addCurvePoint(curve: Locator) {
+  await curve.getByRole('button', { name: 'Mapping plot' }).press('Enter');
+  await expect(curve.getByRole('button', { name: /^Point 2,/ })).toBeFocused();
+}
+
+export const smoothCurve = (curve: Locator) => curve.getByRole('combobox', { name: 'Interpolation' }).selectOption('Smooth');

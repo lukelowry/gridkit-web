@@ -4,22 +4,23 @@
   "type": "module",
   "packageManager": "pnpm@12.25.1",
   "scripts": {
-    "check": "pnpm -r check && tsc --noEmit",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
-    "e2e": "pnpm -F web e2e",
-    "smoke": "vitest run -c test/compose/vitest.config.ts",
-    "smoke:wasm": "vitest run -c test/static/vitest.config.ts",
-    "build:gconnect": "go run ./deploy/release",
-    "build:web": "pnpm -F web build:static",
-    "preview:static": "pnpm build:web && pnpm -F web preview:static",
+    "e2e": "pnpm -F app e2e",
+    "smoke": "vitest run -c deploy/test/compose.config.ts",
+    "smoke:wasm": "vitest run -c deploy/test/static.config.ts",
+    "build:web": "pnpm -F app build:static",
+    "preview:static": "pnpm build:web && pnpm -F app preview:static",
     "verify:web": "node deploy/release/verify.ts"
   },
   "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@types/node": "^24.19.4",
+    "svelte": "catalog:",
+    "svelte-check": "^4.3.6",
     "typescript": "^5.9.3",
+    "vite": "^8.4.0",
     "vitest": "^4.1.0",
-    "wrangler": "^4.169.1",
-    "library": "workspace:*",
-    "web": "workspace:*"
+    "wrangler": "^4.169.1"
   }
 }

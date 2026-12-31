@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest';
-import { catalog } from './catalog.ts';
+import { catalog as read } from './catalog.js';
 
-const file = (path: string) => ({ path: 'cases/' + path, size: 2, indexSize: 1 });
+const catalog = (index: unknown) => read(index, async path => new File([path], path));
+
+const file = (path: string) => ({ path: 'cases/' + path, size: 2 });
 
 it('joins inputs in any order, sorts cases and resolves lists against the same entries', () => {
   const { cases, favorites, collections } = catalog({
@@ -11,8 +13,8 @@ it('joins inputs in any order, sorts cases and resolves lists against the same e
     cases: { favorites: ['IEEE/Case10', 'Missing', 'Z', 'Z'], collections: { Region: ['Z', 'IEEE/Case10'], Empty: ['Gone'] } },
   });
   expect(cases.map(c => c.folder + c.stem)).toEqual(['Z', 'IEEE/Case2', 'IEEE/Case10']);
-  expect(cases[2]?.states.map(s => s.stem)).toEqual(['Case10', 'Case10.peak']);
-  expect(cases[2]?.partitions.map(p => p.stem)).toEqual(['Case10.west']);
+  expect(cases[2]?.inputs.state.map(s => s.reference)).toEqual(['states/Case10.state.msgpack', 'states/Case10.peak.state.msgpack']);
+  expect(cases[2]?.inputs.partition.map(p => p.stem)).toEqual(['Case10.west']);
   expect(favorites).toEqual([cases[2], cases[0]]);
   expect(favorites[0]).toBe(cases[2]);
   expect(collections).toEqual([{ label: 'Region', cases: [cases[0], cases[2]] }]);

@@ -1,9 +1,8 @@
-import * as z from 'zod';
-import { nominalVoltage } from './connections.js';
-import { freeze, type Collection } from './case.js';
-import type { CaseDocument, ElementRecord } from './document.js';
+import { freeze } from './json.js';
+import { targetKey, type Collection, type ElementTarget } from './elements.js';
+import { nominalVoltage } from './network.js';
+import type { CaseDocument } from './document.js';
 
-export interface ElementTarget { readonly collection: Collection; readonly class?: string }
 /** What a field holds: a number, a flag, text, or a connection to another element. */
 type FieldKind = 'number' | 'bool' | 'text' | 'reference';
 export interface FieldInfo {
@@ -13,54 +12,6 @@ export interface FieldInfo {
   readonly unit?: string;
   readonly categories?: readonly string[];
   readonly presence: { readonly present: number; readonly total: number };
-}
-const targetKeys = new Map<Collection, Map<string | undefined, string>>();
-/** A target's key, written once per collection and class: tables and indexes key every row by it. */
-export function targetKey({ collection, class: kind }: ElementTarget): string {
-  const keys = targetKeys.get(collection) ?? targetKeys.set(collection, new Map()).get(collection)!;
-  let key = keys.get(kind);
-  if (key === undefined) keys.set(kind, key = JSON.stringify([collection, kind ?? null]));
-  return key;
-}
-export const targetOf = (row: ElementRecord): ElementTarget => ({ collection: row.ref.collection,
-  class: row.ref.collection === 'signals' ? 'Signal' : String(row.value.class) });
-export const record = (value: unknown): Record<string, unknown> | undefined =>
-  value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-/** Whether two JSON values are the same. */
-export function equal(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (Array.isArray(a) || Array.isArray(b))
-    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, index) => equal(item, b[index]));
-  const left = record(a), right = record(b);
-  return !!left && !!right && Object.keys(left).length === Object.keys(right).length
-    && Object.keys(left).every(key => Object.hasOwn(right, key) && equal(left[key], right[key]));
-}
-
-/** A bus's name and number, as titles, tags, and announcements name it; a bus named only by its number reads as one. */
-export function busName(row: ElementRecord): string {
-  const name = typeof row.value.name === 'string' ? row.value.name.trim() : '';
-  return name && name !== String(row.value.number) ? `${name} (${row.value.number})` : `Bus ${row.value.number}`;
-}
-
-export function busDisplayLabel(row: ElementRecord): string {
-  const model = row.classLabel;
-  return `${busName(row)}${model && row.value.class !== 'Bus' ? `\n${model}` : ''}`;
-}
-
-/** Canonical field paths. Reading values is separate from discovering metadata. */
-export function elementFields(row: ElementRecord): Record<string, unknown> {
-  const result: Record<string, unknown> = { uuid: row.ref.id }, value: Record<string, unknown> = row.value;
-  for (const key of ['number', 'id', 'signal_id', 'class', 'name']) if (value[key] !== undefined) result[key] = value[key];
-  if (row.ref.collection === 'buses') result.displayLabel = busDisplayLabel(row);
-  for (const group of ['ports', 'params']) {
-    const fields = record(value[group]);
-    if (fields) for (const key in fields) result[`${group}.${key}`] = fields[key];
-  }
-  for (const [space, point] of Object.entries(row.placement)) if (point) {
-    const axes = space === 'geographic' ? ['longitude', 'latitude'] : ['x', 'y'];
-    axes.forEach((axis, index) => { result[`placement.${space}.${axis}`] = point[index]; });
-  }
-  return result;
 }
 type Metadata = Omit<FieldInfo, 'presence'>;
 function declared(document: CaseDocument, target: ElementTarget): Metadata[] {
@@ -87,9 +38,13 @@ function declared(document: CaseDocument, target: ElementTarget): Metadata[] {
   return result;
 }
 export interface Observed { kind: FieldKind | null; present: number; categories?: string[] }
-export const observedSchema: z.ZodType<Observed> = z.object({
-  kind: z.enum(['number', 'bool', 'text', 'reference']).nullable(), present: z.number(), categories: z.array(z.string()).exactOptional(),
-});
+/** Counts a value of the field `name`. A field of several kinds has none. */
+export function observe(fields: Map<string, Observed>, name: string, kind: Observed['kind']) {
+  const field = fields.get(name);
+  if (!field) { fields.set(name, { kind, present: 1 }); return; }
+  field.present++;
+  if (field.kind !== kind) field.kind = null;
+}
 export interface FieldGroup { target: ElementTarget; total: number; fields: Record<string, Observed> }
 interface Counts extends FieldGroup { cache?: readonly FieldInfo[] }
 /** Field presence and kinds indexed once from the imported case. */
@@ -98,8 +53,8 @@ export class FieldIndex {
   #collections = new Map<Collection, readonly FieldInfo[]>();
   #targets: readonly ElementTarget[] | undefined;
 
-  constructor(private readonly document: CaseDocument) {
-    for (const group of document.layout.observed) this.#groups.set(targetKey(group.target), { ...group });
+  constructor(private readonly document: CaseDocument, observed: readonly FieldGroup[]) {
+    for (const group of observed) this.#groups.set(targetKey(group.target), { ...group });
   }
   targets(): readonly ElementTarget[] { return this.#targets ??= freeze([...this.#groups.values()].map(group => group.target)); }
   fields(target: ElementTarget): readonly FieldInfo[] {

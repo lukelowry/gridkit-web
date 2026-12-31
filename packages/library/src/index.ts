@@ -1,5 +1,4 @@
 export { createLibrary } from './client.ts';
-export { selectedFiles, selectedCases } from './files.ts';
-export { basename, relative, resolve } from './paths.ts';
+export { pickedCases, pickedFile } from './picked.ts';
 export { LibraryError } from './library.ts';
-export type { Catalog, FileSource, Library, LibraryCase, LibraryFile, Reading } from './library.ts';
+export type { CaseInput, Catalog, Library, LibraryCase, LibraryFile, Reading } from './library.ts';

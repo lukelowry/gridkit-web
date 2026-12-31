@@ -1,0 +1,14 @@
+{
+  "name": "renderer",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "formats": "workspace:*",
+    "latkit": "catalog:",
+    "preferences": "workspace:*",
+    "ui": "workspace:*",
+    "zod": "catalog:"
+  }
+}

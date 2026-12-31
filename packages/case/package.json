@@ -1,0 +1,19 @@
+{
+  "name": "case",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./worker": "./src/worker.ts",
+    "./test/*": "./test/*"
+  },
+  "dependencies": {
+    "formats": "workspace:*",
+    "latkit": "catalog:",
+    "rpc": "workspace:*",
+    "solver": "workspace:*",
+    "svelte": "catalog:",
+    "ui": "workspace:*"
+  }
+}

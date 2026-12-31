@@ -1,5 +1,5 @@
-import { record } from './fields.js';
-import { inputs, named as fileName, type InputKind } from './filenames.js';
+import { record } from './json.js';
+import { inputs, named as fileName, outputs, type InputKind } from './filenames.js';
 
 /** Each study defines the contents of its solver file. */
 export type SolverFile = Record<string, unknown>;
@@ -11,16 +11,21 @@ export interface NamedFile {
 }
 
 export type StudyFiles = Partial<Record<InputKind, string | null | undefined>>;
-export type ReadInput = (kind: InputKind | 'other', reference: string) => Promise<NamedFile>;
+export type ReadInput = (kind: InputKind, reference: string) => Promise<NamedFile>;
 
 const kinds = new Map<string, InputKind>(Object.entries(inputs).map(([kind, key]) => [key, kind as InputKind]));
-/** The input a solver-file key names, when it is one GridKit defines. */
-export const inputKind = (key: string) => kinds.get(key);
-
-/** The files a solver file names, by the key naming each: every key ending in `_file` but `output_file`, which is the solver's own. */
-export function fileReferences(file: SolverFile) {
-  return Object.entries(file).filter(([key]) => key.endsWith('_file') && key !== 'output_file');
+/** The inputs a solver file names, each by a key ending in `_file`. One GridKit does not define is refused, never passed on. */
+export function inputFiles(file: SolverFile) {
+  return Object.entries(file).filter(([key]) => key.endsWith('_file') && !outputs.has(key)).map(([key, name]) => {
+    const kind = kinds.get(key);
+    if (!kind) throw new Error(`Unknown input: ${key}.`);
+    return { key, kind, name };
+  });
 }
+
+/** A solver file without the output settings a solver decides for itself. */
+export const withoutOutputs = (file: SolverFile): SolverFile =>
+  Object.fromEntries(Object.entries(file).filter(([key]) => !outputs.has(key)));
 
 /**
  * `study` as a solver runs it: each file it names replaced by the name of the file `read` gives for it, and those files, in the
@@ -28,9 +33,9 @@ export function fileReferences(file: SolverFile) {
  */
 export async function placeFiles(study: SolverFile, read: ReadInput) {
   const settings: SolverFile = { ...study }, files: NamedFile[] = [];
-  for (const [key, reference] of fileReferences(study)) {
-    if (typeof reference !== 'string' || !reference.trim()) throw new Error(`${key} must name an input file.`);
-    const file = await read(inputKind(key) ?? 'other', reference);
+  for (const { key, kind, name } of inputFiles(study)) {
+    if (typeof name !== 'string' || !name.trim()) throw new Error(`${key} must name an input file.`);
+    const file = await read(kind, name);
     settings[key] = file.name;
     files.push(file);
   }
@@ -48,7 +53,7 @@ export function inputOf(file: SolverFile, kind: InputKind) {
   if (file[key] === undefined) return;
   const value = file[key];
   if (typeof value !== 'string' || !value.trim()) throw new Error(key + ' must name a file.');
-  if (fileName(value.slice(value.lastIndexOf('/') + 1))?.kind !== kind) throw new Error(`${key} must name a .${kind}.msgpack file.`);
+  if (fileName(value.slice(value.lastIndexOf('/') + 1))?.kind !== kind) throw new Error(`${key} must name a .${kind}.json or .${kind}.msgpack file.`);
   return value;
 }
 
