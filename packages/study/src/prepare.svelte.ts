@@ -45,10 +45,9 @@ export function prepare(study: StudyEditor, inputs: StudyInputs, plan: MonitorPl
     document, name: source.stem, events: study.events, duration: durationOf(file), offline: inputs.state.value?.offline ?? [], state,
     async prepare(models) {
       const monitors = monitorsOf(document, wanted, file.monitors, models);
-      const placed = await placeFiles(inputOf(file, 'case') === undefined ? withInputs(file, { case: source.reference }) : file, given);
-      const files = await Promise.all(placed.files.map(async item => [item.name, await item.open()] as const));
+      const { settings, files } = await placeFiles(inputOf(file, 'case') === undefined ? withInputs(file, { case: source.reference }) : file, given);
       recorded = { monitors, models };
-      return { solver: { ...placed.settings, monitors }, files: Object.fromEntries(files) };
+      return { solver: { ...settings, monitors }, files };
     },
     get changed() {
       const edited = !equal(settingsOf(study.value), settings) || inputs.partition.file !== partition

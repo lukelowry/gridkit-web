@@ -1,6 +1,6 @@
 import type { OpenState } from 'case';
 import {
-  inputOf, named, withInputs, type Input, type NamedFile, type Partition, type ReadInput, type StudyFiles,
+  inputOf, named, withInputs, type Input, type Partition, type ReadInput, type StudyFiles,
 } from 'formats';
 import { pickedFile, type CaseInput, type LibraryCase, type LibraryFile, type Reading } from 'library';
 import { untrack } from 'svelte';
@@ -89,11 +89,8 @@ class Selection<T> implements StudyInput<T> {
     return error ?? (reference !== undefined && !this.file ? `Open ${reference} with the case.` : this.#held?.error ?? '');
   });
   readonly issues = $derived.by(() => this.error ? [this.error] : this.value === null ? [] : this.issuesOf(this.value));
-  /** It as a solver is given it, named by its content. */
-  get given(): NamedFile | null {
-    const { input } = this.#held ?? {};
-    return input ? { name: `${input.digest}.${this.kind}.msgpack`, open: () => input.data } : null;
-  }
+  /** It as a solver is given it. */
+  get given() { return this.#held?.input?.data ?? null; }
 
   constructor(private readonly study: StudyEditor, private readonly kind: CaseInput, beside: readonly LibraryFile[],
     private readonly inspect: (file: File, signal: AbortSignal) => Promise<Input<T>>, private readonly issuesOf: (value: T) => readonly string[]) {

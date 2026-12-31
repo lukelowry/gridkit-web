@@ -4,14 +4,8 @@ import { inputs, named as fileName, outputs, type InputKind } from './filenames.
 /** Each study defines the contents of its solver file. */
 export type SolverFile = Record<string, unknown>;
 
-/** A file a solver file names. Its name is unique to its content; its bytes are made only when a solver asks for them. */
-export interface NamedFile {
-  readonly name: string;
-  open(): Blob | Promise<Blob>;
-}
-
 export type StudyFiles = Partial<Record<InputKind, string | null | undefined>>;
-export type ReadInput = (kind: InputKind, reference: string) => Promise<NamedFile>;
+export type ReadInput = (kind: InputKind, reference: string) => Promise<Blob>;
 
 const kinds = new Map<string, InputKind>(Object.entries(inputs).map(([kind, key]) => [key, kind as InputKind]));
 /** The inputs a solver file names, each by a key ending in `_file`. One GridKit does not define is refused, never passed on. */
@@ -28,16 +22,16 @@ export const withoutOutputs = (file: SolverFile): SolverFile =>
   Object.fromEntries(Object.entries(file).filter(([key]) => !outputs.has(key)));
 
 /**
- * `study` as a solver runs it: each file it names replaced by the name of the file `read` gives for it, and those files, in the
- * order it names them. A key naming no file fails here, before anything is sent.
+ * `study` as a solver runs it: each file it names under the name every run gives its kind, and what `read` gives for each, by that
+ * name. A key naming no file fails here, before anything is sent.
  */
 export async function placeFiles(study: SolverFile, read: ReadInput) {
-  const settings: SolverFile = { ...study }, files: NamedFile[] = [];
+  const settings: SolverFile = { ...study }, files: Record<string, Blob> = {};
   for (const { key, kind, name } of inputFiles(study)) {
     if (typeof name !== 'string' || !name.trim()) throw new Error(`${key} must name an input file.`);
-    const file = await read(kind, name);
-    settings[key] = file.name;
-    files.push(file);
+    const given = `study.${kind}.msgpack`;
+    files[given] = await read(kind, name);
+    settings[key] = given;
   }
   return { settings, files };
 }

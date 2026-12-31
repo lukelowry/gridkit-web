@@ -1,5 +1,6 @@
 <script lang="ts">
   import { errorMessage } from './errors.js';
+  import { rove } from './focus.js';
   import { columnWidth, displayCell, type TableColumn, type TableRows, type TableSort } from './table.js';
   import { getNotices } from './notices.svelte.js';
   import { getAbortSignal, tick, untrack } from 'svelte';
@@ -170,6 +171,16 @@
   let cursor = $state(0);
   const active = $derived(Math.min(cursor, total - 1));
   const heads: readonly TableColumn[] = $derived([{ key: 'id', ...identity }, ...shown]);
+  /** The head Tab goes to: the last one used. The arrow keys move among the others. */
+  let current = $state('id');
+  const reached = $derived(heads.some(({ key }) => key === current) ? current : 'id');
+  function moveHead(event: KeyboardEvent) {
+    if (!(event.target as Element).matches('.vt__sort')) return;
+    const next = rove(event.key, heads.findIndex(({ key }) => key === reached), heads.length, ['ArrowLeft', 'ArrowRight']);
+    if (next === undefined) return;
+    event.preventDefault();
+    header!.querySelectorAll<HTMLElement>('.vt__sort')[next]!.focus();
+  }
   let preview = $state<{ key: string; width: number } | null>(null);
   // Leave room beside the pinned ID when the viewport narrows, retaining its saved width.
   const idMax = $derived(Math.max(columnWidth.min, Math.min(columnWidth.max, Math.floor(viewportWidth / 2))));
@@ -317,6 +328,7 @@
     aria-activedescendant={active >= first && active < first + size ? rowId(active) : undefined}
     style:--vt-cols={template}
     style:--vt-guide-height={`${viewportHeight}px`}
+    style:scroll-padding-inline-start={`${sizes[0]}px`}
     bind:this={grid}
     onkeydown={keydown}
     onscroll={() => { if (visible) { top = Math.max(0, grid!.scrollTop); under = grid!.scrollLeft > 0; } }}
@@ -324,27 +336,29 @@
     <div class="vt__measure vt__cell" aria-hidden="true" bind:this={cellProbe}></div>
     <div class="vt__measure vt__head" aria-hidden="true" bind:this={headProbe}><span class="vt__sort"></span><span class="vt__menu"></span></div>
     <div id={`${id}-surface`} class="vt__surface" data-part="surface" style:height={`${headerHeight + total * rowHeight}px`} style:inline-size={`${width}px`}>
-      <div class="vt__header" role="row" bind:this={header}>
+      <!-- svelte-ignore a11y_interactive_supports_focus (Its heads take focus.) -->
+      <div class="vt__header" role="row" bind:this={header} onkeydown={moveHead}>
         {#each heads as head, index (head.key)}
           {@const name = head.group ? `${head.group} ${head.label}` : head.label}
-          <div class="vt__head" class:vt__numeric={head.numeric} role="columnheader" tabindex="-1" onpointerup={event => { if (event.button === 2 && event.pointerType === 'mouse') columnMenu(event, head); }}
+          {@const tabindex = head.key === reached ? 0 : -1}
+          <div class="vt__head" class:vt__numeric={head.numeric} role="columnheader" tabindex="-1" onfocusin={() => { current = head.key; }} onpointerup={event => { if (event.button === 2 && event.pointerType === 'mouse') columnMenu(event, head); }}
               oncontextmenu={event => {
                 if (mouseContext(event)) { if (oncolumnmenu && head.menu) event.preventDefault(); }
                 else columnMenu(event, head);
               }} aria-sort={ariaSort(head.key)}
             aria-label={head.group ? `${head.group} ${head.label}` : undefined} title={head.group ? `${head.group}: ${head.label}` : undefined} data-column={head.key}>
-              <button type="button" class="vt__sort" onkeydown={event => columnMenu(event, head)} aria-label={`Sort by ${name}`} onclick={() => sortBy(head.key)}>
+              <button type="button" class="vt__sort" {tabindex} onkeydown={event => columnMenu(event, head)} aria-label={`Sort by ${name}`} onclick={() => sortBy(head.key)}>
                 <span class="vt__head-label">{head.label}</span>
                 {#if frame.sort?.key === head.key}
                   <Icon name={frame.sort.dir === 'asc' ? 'up' : 'chevron'} />
                 {/if}
               </button>
               {#if oncolumnmenu && head.menu}
-                <button type="button" class="vt__menu c-icon-btn" aria-label={name + ' column options'} aria-haspopup="menu"
+                <button type="button" class="vt__menu c-icon-btn" {tabindex} aria-label={name + ' column options'} aria-haspopup="menu"
                   onclick={event => columnMenu(event, head)}><Icon name="more" /></button>
               {/if}
               {#if index !== 0 || viewportWidth > 0}
-                <ResizeHandle edge="right" inline value={sizes[index]!} min={columnWidth.min} max={index === 0 ? idMax : columnWidth.max}
+                <ResizeHandle edge="right" inline {tabindex} value={sizes[index]!} min={columnWidth.min} max={index === 0 ? idMax : columnWidth.max}
                   controls={`${id}-surface`} label={`Resize ${name} column`}
                   onpreview={width => { preview = width === null ? null : { key: head.key, width }; }}
                   oncommit={width => { widths = { ...widths, [head.key]: width }; }} onreset={() => resetWidth(head.key)} />

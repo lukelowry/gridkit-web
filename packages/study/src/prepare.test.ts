@@ -6,10 +6,9 @@ import { listed, openStudy, partitionFile, stateFile } from '../test/study.js';
 import { openSolverFile } from './files.js';
 import { prepare, runBlocker } from './prepare.svelte.js';
 
-const digest = (kind: string) => expect.stringMatching(new RegExp(`^[\\da-f]{64}\\.${kind}\\.msgpack$`)) as string;
 const contents = async (blob: Blob | undefined) => unpack(new Uint8Array(await blob!.arrayBuffer()));
 
-it('gives a solver the files its solver file names, by their contents, as they were when the run started', async () => {
+it('gives a solver the files its solver file names, as they were when the run started', async () => {
   const state = stateFile('example.state.msgpack'), cut = partitionFile('example.partition.msgpack');
   const { study, inputs, plan } = await openStudy({ source: listed(state, cut), models: testModels,
     file: { tmax: 5, events: [{ type: 'fault_off', time: 1, bus: 1 }], system_model_file: './example.case.msgpack', state_file: state.name, partition_file: cut.name, output_file: 'mine.csv', future: null } });
@@ -22,7 +21,7 @@ it('gives a solver the files its solver file names, by their contents, as they w
   study.setField('tmax', 9);
   const { solver, files } = await run.prepare(testModels);
   expect(solver).toEqual({ tmax: 5, events: [{ type: 'fault_off', time: 1, bus: 1 }], output_file: 'mine.csv', future: null,
-    system_model_file: digest('case'), state_file: digest('state'), partition_file: digest('partition'), monitors: { Bus: { '*': ['Va', 'Vm'] } } });
+    system_model_file: 'study.case.msgpack', state_file: 'study.state.msgpack', partition_file: 'study.partition.msgpack', monitors: { Bus: { '*': ['Va', 'Vm'] } } });
   expect(Object.keys(files)).toEqual([solver.system_model_file, solver.state_file, solver.partition_file]);
   expect(await contents(files[solver.system_model_file as string])).toEqual(await contents(smallCase()));
   expect(await contents(files[solver.state_file as string])).toEqual(await contents(state));
@@ -32,7 +31,7 @@ it('gives a solver the files its solver file names, by their contents, as they w
 it('names the open case where the solver file names none, and refuses another', async () => {
   const { study, inputs, plan } = await openStudy({ file: { tmax: 1, events: [] } });
   const { solver, files } = await prepare(study, inputs, plan).prepare(testModels);
-  expect(solver).toMatchObject({ tmax: 1, system_model_file: digest('case') });
+  expect(solver).toMatchObject({ tmax: 1, system_model_file: 'study.case.msgpack' });
   expect(Object.keys(files)).toHaveLength(1);
   study.setField('system_model_file', 'other.case.msgpack');
   await expect(prepare(study, inputs, plan).prepare(testModels)).rejects.toThrow('Open the case named in the solver file: other.case.msgpack.');

@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
 
-  let { edge, value, min, max, controls, label, inline = false, onpreview, oncommit, onreset }: {
+  let { edge, value, min, max, controls, label, inline = false, tabindex = 0, onpreview, oncommit, onreset }: {
     edge: 'left' | 'right' | 'top';
     value: number; min: number; max: number;
-    controls: string; label: string; inline?: boolean;
+    controls: string; label: string; inline?: boolean; tabindex?: 0 | -1;
     onpreview: (value: number | null) => void;
     oncommit: (value: number) => void;
     onreset: () => void;
@@ -71,7 +71,7 @@
 <!-- A focusable separator is the WAI-ARIA window-splitter widget. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div bind:this={handle} class={['resize-handle', orientation, edge, { inline, dragging: drag?.moved }]}
-  role="separator" tabindex="0" aria-label={label} aria-orientation={orientation} aria-controls={controls}
+  role="separator" {tabindex} aria-label={label} aria-orientation={orientation} aria-controls={controls}
   aria-valuemin={Math.round(min)} aria-valuemax={Math.round(max)} aria-valuenow={Math.round(value)}
   aria-valuetext={`${Math.round(value)} pixels`} title="Drag to resize. Click to edit. Enter resets."
   onpointerdown={start} onpointermove={move} onpointerup={event => finish(event.pointerId, event)}

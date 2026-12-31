@@ -142,13 +142,8 @@ const type = 'application/msgpack';
 /** The longest text every browser holds. Past it, Chromium reads a file as empty. */
 const maxJson = 2 ** 29 - 24;
 
-async function digestOf(bytes: Bytes) {
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
-}
-
-/** A file read once: `data` is what a solver is given, named by its digest, and `value` what `index` found in it. */
-export interface Input<T> { readonly digest: string; readonly data: Blob; readonly value: T }
+/** A file read once: `data` is what a solver is given, and `value` what `index` found in it. */
+export interface Input<T> { readonly data: Blob; readonly value: T }
 
 /** Reads a GridKit file, JSON or MessagePack. Both are MessagePack from here on. */
 export async function readInput<T>(file: File, index: (bytes: Bytes) => T): Promise<Input<T>> {
@@ -156,9 +151,7 @@ export async function readInput<T>(file: File, index: (bytes: Bytes) => T): Prom
     const json = file.name.endsWith('.json');
     if (json && file.size > maxJson) throw new Error('JSON files must be smaller than 512 MB. Use MessagePack.');
     const bytes = json ? pack(await file.text()) : new Uint8Array(await file.arrayBuffer());
-    const data = json ? new Blob([bytes], { type }) : file;
-    const [digest, value] = await Promise.all([digestOf(bytes), index(bytes)]);
-    return { digest, data, value };
+    return { data: json ? new Blob([bytes], { type }) : file, value: index(bytes) };
   } catch (cause) {
     if (cause instanceof SyntaxError) throw new Error(`${file.name} is not valid JSON.`, { cause });
     throw new Error(`${file.name}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });

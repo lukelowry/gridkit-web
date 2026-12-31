@@ -9,6 +9,8 @@ const sample = new URL('./sample.case.json', import.meta.url).href;
 
 /** Draws a small case and a run of it off screen, so the GPU has compiled what they draw with before the first case opens. `life` ends it. */
 export async function warm(workspace: Workspace, life: AbortSignal) {
+  // A browser without this, as Firefox, stops the page for each program it compiles: better as a case opens than while one is chosen.
+  if (!new OffscreenCanvas(1, 1).getContext('webgl2')?.getExtension('KHR_parallel_shader_compile')) return;
   const signal = renderSignal(life), { appearance, preferences, preferences: { value } } = workspace;
   const [gpu, file] = await Promise.all([latkit(signal), fetch(sample, { signal }).then(response => response.blob())]);
   const opened = await workspace.read(new File([file], 'sample.case.json'), signal), { document } = opened;

@@ -139,6 +139,28 @@ test('columns reorder by grip and keyboard and toggle visibility independently',
   await expect(trigger).toBeFocused();
 });
 
+test('Tab reaches the rows, one head and its width, and the arrow keys the other heads', async ({ page }) => {
+  await page.goto('./');
+  await openCase(page);
+  const grid = page.getByRole('grid', { name: 'Bus', exact: true }), head = (name: string) => grid.getByRole('button', { name: 'Sort by ' + name, exact: true });
+  await grid.focus();
+  await page.keyboard.press('Tab');
+  await expect(head('ID')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(head('Name')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(grid.getByRole('separator', { name: 'Resize Name column' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  expect(await grid.evaluate(grid => grid.contains(document.activeElement))).toBe(false);
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(head('Name')).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(head('ID')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(grid.locator('[data-column="id"]')).toHaveAttribute('aria-sort', 'ascending');
+});
+
 test('column widths preview, cancel and persist independently of sorting and selection', async ({ page }) => {
   await page.goto('./');
   await openCase(page);

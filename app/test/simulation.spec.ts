@@ -425,7 +425,6 @@ test('context simulations use current settings without confirmations and preserv
   await runCase(page);
   await expect.poll(submitted).toBe(2);
   expect(studies[1]).toMatchObject({ tmax: 5 });
-  expect(studies[1]!.system_model_file).toBe(studies[0]!.system_model_file);
   expect(prompts).toEqual([]);
 });
 
@@ -532,6 +531,14 @@ test('a failed run offers its log, and a new run clears the failure', async ({ p
   await expect(page.getByRole('region', { name: 'Results', exact: true })).toBeVisible();
 });
 
+test('a case opens on a site without HTTPS', async ({ page, baseURL }) => {
+  await page.route('http://192.0.2.1/**', async (route, request) => route.fulfill({ response: await route.fetch({ url: new URL(new URL(request.url()).pathname, baseURL).href }) }));
+  await page.goto('http://192.0.2.1/');
+  expect(await page.evaluate(() => isSecureContext)).toBe(false);
+  await openFiles(page, json('example.case.msgpack', small));
+  await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
+});
+
 test('replacing a state with matching metadata runs with its new bytes', async ({ page }) => {
   const run = await completedRun(page);
   await openCase(page, small);
@@ -554,8 +561,9 @@ test('replacing a state with matching metadata runs with its new bytes', async (
     await expect.poll(run.submitted).toBe(index + 1);
   }
   expect(run.files()).toBe(3); // One case and both versions of its state.
-  expect(run.taken[1]!.state_file).not.toBe(run.taken[0]!.state_file);
-  expect(run.taken[2]!.state_file).toBe(run.taken[1]!.state_file);
+  const [first, second, third] = run.contents.map(read => read['study.state.msgpack']);
+  expect(second).not.toBe(first);
+  expect(third).toBe(second);
 });
 
 test('State shows what the run recorded of the class shown at the time shown, in the order asked', async ({ page }) => {

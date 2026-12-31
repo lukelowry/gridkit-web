@@ -1,6 +1,6 @@
 import {
   CaseDocument, Models, stateRow, targetKey, type ElementRef, type ElementTarget, type FieldInfo, type Input, type JsonObject,
-  type NamedFile, type Partition,
+  type Partition,
 } from 'formats';
 import { connect, transfer } from 'rpc';
 import { errorMessage, type TableRows } from 'ui';
@@ -45,7 +45,7 @@ export class OpenCase {
   /** The state open in the worker, which holds one at a time. */
   #state: { readonly id: number; readonly fields: ReadState['fields'] } | undefined = $state.raw();
 
-  constructor(document: CaseDocument, /** The case as a solver is given it. */ readonly input: NamedFile, private worker: ReturnType<typeof connect<CaseWorker>>) {
+  constructor(document: CaseDocument, /** The case as a solver is given it. */ readonly input: Blob, private worker: ReturnType<typeof connect<CaseWorker>>) {
     this.#document = $state.raw(document);
     this.#models = document.models;
   }
@@ -69,7 +69,7 @@ export class OpenCase {
   }
 
   async openState(file: File, signal: AbortSignal): Promise<Input<OpenState>> {
-    const id = ++this.#opened, { digest, data, value } = await this.worker.api.openState(id, file, signal);
+    const id = ++this.#opened, { data, value } = await this.worker.api.openState(id, file, signal);
     const { offline, issues, fields, rows } = value;
     if (!this.#state || this.#state.id < id) this.#state = { id, fields };
     const state: OpenState = {
@@ -78,7 +78,7 @@ export class OpenCase {
       element: ref => stateRow(rows, this.#document.address(ref.id)),
     };
     this.#states.set(state, { id, rows });
-    return { digest, data, value: state };
+    return { data, value: state };
   }
   openPartition(file: File, signal: AbortSignal): Promise<Input<Partition>> { return this.worker.api.openPartition(file, signal); }
   #id(state: OpenState | null | undefined) { return state ? this.#states.get(state)!.id : null; }
@@ -146,8 +146,8 @@ export async function openCase(file: File, worker: Worker | MessagePort, signal:
   let opened: OpenCase | undefined;
   const connection = connect<CaseWorker>(worker, { failed: () => { if (opened) opened.stopped = true; } });
   try {
-    const { digest, data, value } = await connection.api.open(file, [...models], signal);
+    const { data, value } = await connection.api.open(file, [...models], signal);
     signal.throwIfAborted();
-    return opened = new OpenCase(new CaseDocument(value, models), { name: `${digest}.case.msgpack`, open: () => data }, connection);
+    return opened = new OpenCase(new CaseDocument(value, models), data, connection);
   } catch (cause) { connection.close(); throw cause; }
 }

@@ -83,10 +83,7 @@ test('the case menu opens the first state and partition, runs with them and clea
   await pickInputs(page, 'Partition', { ...cut, buffer });
   await runCase(page);
   await expect.poll(run.submitted).toBe(1);
-  expect(run.taken[0]).toMatchObject({
-    state_file: expect.stringMatching(/^[0-9a-f]{64}\.state\.msgpack$/),
-    partition_file: expect.stringMatching(/^[0-9a-f]{64}\.partition\.msgpack$/),
-  });
+  expect(run.taken[0]).toMatchObject({ state_file: 'study.state.msgpack', partition_file: 'study.partition.msgpack' });
   const states = await inputMenu(page, 'State');
   await expect(states.getByRole('menuitemradio')).toHaveText(['None', 'peak', 'winter']);
   await states.getByRole('menuitemradio', { name: 'None' }).click();
@@ -163,7 +160,7 @@ test('lists every case of the library by folder, finds one by what it starts fro
   await page.keyboard.press('Escape');
   await runCase(page);
   await expect.poll(run.submitted).toBe(1);
-  expect(run.taken[0]).toMatchObject({ tmax: 10, state_file: expect.stringMatching(/^[0-9a-f]{64}\.state\.msgpack$/) });
+  expect(run.taken[0]).toMatchObject({ tmax: 10, state_file: 'study.state.msgpack' });
   expect(run.files()).toBe(2);
   expect(reads).not.toContain('cases/IEEE/IEEE39/states/IEEE39.peak.state.msgpack');
   expect(reads).toContain('cases/IEEE/IEEE39/states/IEEE39.state.msgpack');

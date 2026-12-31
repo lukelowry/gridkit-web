@@ -96,6 +96,17 @@ test('the page compiles what a network and a run draw with before the first case
   expect(await linked() - warmed).toBeLessThan(5);
 });
 
+test('nothing the page does breaks its own security policy', async ({ page }) => {
+  const broken: string[] = [];
+  await page.exposeFunction('broke', (what: string) => broken.push(what));
+  await page.addInitScript(() => document.addEventListener('securitypolicyviolation', ({ violatedDirective, blockedURI }) =>
+    (window as unknown as { broke(what: string): void }).broke(`${violatedDirective} ${blockedURI}`)));
+  await page.goto('/');
+  await openFiles(page, json('example.case.msgpack', fixture));
+  await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
+  expect(broken).toEqual([]);
+});
+
 test('a case that opens ends the warm-up', async ({ page }) => {
   await page.route('**/sample.case-*.json', () => {});
   const asked = page.waitForRequest('**/sample.case-*.json');
@@ -177,6 +188,8 @@ test('a page whose files were replaced since it opened says so, and offers the p
   await page.route('**/assets/ResultsDock-*', route => route.fulfill({ status: 404 }));
   await runCase(page);
   await expect(page.getByRole('alert').filter({ hasText: 'GridKit Web updated.' })).toHaveCount(1);
+  // The case is kept for a reload once it stops changing.
+  await expect.poll(() => page.evaluate(() => history.state as unknown)).toBeTruthy();
   const reloaded = page.waitForRequest(request => request.isNavigationRequest());
   await page.getByRole('button', { name: 'Reload page', exact: true }).click();
   await reloaded;

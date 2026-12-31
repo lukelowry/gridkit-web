@@ -15,7 +15,7 @@ export { inputs, named, type InputKind } from './filenames.js';
 
 // Solver files: what they name, set, schedule and record.
 export { inputFiles, inputOf, parseSolverFile, placeFiles, withInputs, withoutOutputs } from './solver-file.js';
-export type { NamedFile, ReadInput, SolverFile, StudyFiles } from './solver-file.js';
+export type { ReadInput, SolverFile, StudyFiles } from './solver-file.js';
 export { defaultStudy, durationOf, intervalOf, issueLabel, settingsIssues, solverFields } from './settings.js';
 export type { StudyIssue } from './settings.js';
 export { checkEvents, commandFor, editEvent, eventsError, eventsOf, eventTypes, withEvent } from './events.js';

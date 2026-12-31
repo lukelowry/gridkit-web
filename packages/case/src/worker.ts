@@ -67,11 +67,11 @@ function caseWorker() {
       return { id: state.id, fields };
     },
     async openState(id: number, file: File, _signal?: AbortSignal) {
-      const { digest, data, value: values } = await readInput(file, bytes => indexState(bytes, document)), fields = fieldsOf(values);
+      const { data, value: values } = await readInput(file, bytes => indexState(bytes, document)), fields = fieldsOf(values);
       // One asked for later may have opened first.
       if (!state || state.id < id) state = { id, values, fields };
       const { offline, issues, rows } = values;
-      return { digest, data, value: { offline, issues, fields, rows } satisfies ReadState };
+      return { data, value: { offline, issues, fields, rows } satisfies ReadState };
     },
     async openPartition(file: File, _signal?: AbortSignal) {
       const partition = await readInput(file, bytes => indexPartition(bytes, document));

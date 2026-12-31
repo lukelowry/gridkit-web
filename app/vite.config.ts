@@ -23,6 +23,8 @@ export default defineConfig({
     assetsInlineLimit: 0,
     // The oldest browsers main.ts mounts the UI in.
     target: ['chrome116', 'edge116', 'firefox125', 'safari17.4'],
+    // Modules run in source order whichever files hold them, so zod.ts is read before any schema is made.
+    rolldownOptions: { output: { strictExecutionOrder: true } },
     modulePreload: {
       // import() fetches its own entry. A second request via modulepreload makes WebKit reuse a failed load on retry.
       resolveDependencies: (entry, dependencies, { hostType }) =>

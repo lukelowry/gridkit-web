@@ -14,13 +14,10 @@ const listed = async (rows: TableRows, keys: readonly string[], sort: TableSort 
   Array.from((await rows.order(query, sort, signal))!, place => { const { label, cells } = rows.row(place, keys); return [label, ...cells]; });
 const stateFile = (values: object) => packedFile('small.state.msgpack', { header: {}, ...values });
 
-it('gives a solver the exact bytes of its case, named by them', async () => {
-  const opened = await openTestCase(), same = await openTestCase(), changed = await openTestCase({ ...fixture, header: { case_name: 'changed' } });
-  expect(opened.input.name).toMatch(/^[\da-f]{64}\.case\.msgpack$/);
-  expect(await new Response(await opened.input.open()).bytes()).toEqual(await new Response(smallCase()).bytes());
-  expect(same.input.name).toBe(opened.input.name);
-  expect(changed.input.name).not.toBe(opened.input.name);
-  expect(changed.name).toBe('changed');
+it('gives a solver the exact bytes of its case, and is named by its header', async () => {
+  const opened = await openTestCase({ ...fixture, header: { case_name: 'changed' } });
+  expect(opened.name).toBe('changed');
+  expect(await new Response((await openTestCase()).input).bytes()).toEqual(await new Response(smallCase()).bytes());
 });
 
 it('reads the case and its state again with other models', async () => {
