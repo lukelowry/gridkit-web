@@ -6,14 +6,15 @@ import { onTestFinished, vi } from 'vitest';
 import type { SiteRenderer } from '../src/preferences.js';
 import { Workspace, type Host } from '../src/workspace.svelte.js';
 
-/** A page that keeps `kept` in place of the browser's storage, matches no media query, and draws each color as it is named. */
-export function testHost(kept: Record<string, string> = {}) {
-  const stored = new Map(Object.entries(kept));
+/** A page that keeps `kept` in place of the browser's storage and `state` with its tab, matches no media query, and draws each color as it is named. */
+export function testHost(kept: Record<string, string> = {}, state: unknown = null) {
+  const stored = new Map(Object.entries(kept)), history = { state, replaceState: (state: unknown) => { history.state = structuredClone(state); } };
   return {
     colors: tokens => ({ ...tokens }),
     focus: vi.fn<Host['focus']>(),
     save: vi.fn<Host['save']>(),
     storage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => { stored.set(key, value); } },
+    history,
     media: () => ({ current: false }),
   } satisfies Host;
 }

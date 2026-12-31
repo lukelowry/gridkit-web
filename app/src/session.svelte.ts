@@ -1,6 +1,6 @@
 import { Views, type OpenCase } from 'case';
 import type { ElementRef, SolverFile } from 'formats';
-import type { CaseInput, LibraryCase } from 'library';
+import { keepCase, type CaseInput } from 'library';
 import { Monitor } from 'monitor';
 import { Network } from 'network';
 import { Simulation } from 'run';
@@ -9,6 +9,8 @@ import { untrack } from 'svelte';
 import { Tables } from 'table';
 import { errorMessage } from 'ui';
 import { announceInputs, announceRuns } from './announce.svelte.js';
+import type { ChosenCase } from './chosen.js';
+import type { Kept } from './kept.js';
 import { inputName } from './library/choices.js';
 import type { ReadCase } from './opening.svelte.js';
 import type { Workspace } from './workspace.svelte.js';
@@ -31,10 +33,9 @@ export class CaseSession {
   readonly tables: Tables;
   /** What the run shown was given. */
   ran = $state.raw<PreparedStudy>();
-  #closed = false;
   readonly #stop: () => void;
 
-  constructor(entry: LibraryCase, { file, opened }: ReadCase, study: SolverFile, private readonly workspace: Workspace) {
+  constructor({ entry, study, mappings }: ChosenCase, { file, opened }: ReadCase, private readonly workspace: Workspace) {
     const { appearance, notices, preferences, site, solver } = workspace;
     this.opened = opened;
     this.file = file;
@@ -44,7 +45,7 @@ export class CaseSession {
     this.simulation = new Simulation(() => solver.get(), { ...limits, ...site.results });
     const { inputs, simulation, views } = this, run = () => simulation.run;
     this.network = new Network({ opened, preferences, appearance, site: () => workspace.site, run,
-      state: () => inputs.state.value, partition: () => inputs.partition.value });
+      state: () => inputs.state.value, partition: () => inputs.partition.value }, mappings);
     this.plan = new MonitorPlan(this.study, () => this.network.wanted);
     this.monitor = new Monitor({ run, preferences, appearance, palettes: () => this.network.look,
       planned: () => this.plan.groups.map(({ scope, signals }) => ({ scope, outputs: signals.filter(({ checked }) => checked).map(({ name }) => name) })) });
@@ -123,21 +124,15 @@ export class CaseSession {
     this.workspace.dialogs.open({ kind: 'element', ref });
   };
 
-  /** Saves the case, unchanged, or first shows why it is unfinished. */
-  readonly download = async () => {
-    const { dialogs, notices } = this.workspace;
-    try {
-      const issues = await this.opened.issues();
-      if (this.#closed) return;
-      if (!issues.length) return void this.saveCase();
-      dialogs.close('case');
-      dialogs.open({ kind: 'issues', issues });
-    } catch (cause) { if (!this.#closed) notices.notify(errorMessage(cause)); }
-  };
-  readonly saveCase = () => this.workspace.download('Case', this.inputs.source.name, () => this.file);
+  /** What it opens again from, as it is now. */
+  get kept(): Kept {
+    const { source, state, partition } = this.inputs;
+    return { case: keepCase(source, this.file, { state: state.files, partition: partition.files }), study: this.study.value, mappings: this.network.mappings };
+  }
+  /** Saves the case as it was read. */
+  readonly download = () => this.workspace.download('Case', this.inputs.source.name, () => this.file);
 
   close() {
-    this.#closed = true;
     this.#stop();
     this.inputs.close();
     this.monitor.close();

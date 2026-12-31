@@ -617,20 +617,30 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await expect(outputs.getByRole('menuitemradio', { name: 'Vr', exact: true })).not.toHaveAttribute('data-muted');
   await expect(outputs.getByRole('menuitemradio', { name: 'Vi', exact: true })).toHaveAttribute('data-muted', 'true');
   await page.keyboard.press('Escape');
-  await page.getByRole('tab', { name: 'Results' }).click();
-  const results = page.getByRole('region', { name: 'Results', exact: true });
-  const time = results.getByRole('slider', { name: 'Simulation time' });
-  const position = await time.inputValue();
-  const canvas = await results.locator('canvas').elementHandle();
   const group = await editMapping(page, 'Bus', 'Color');
-  const extents = group.getByRole('combobox', { name: 'Extents' });
-  await expect(extents).toHaveValue('all');
+  await expect(group.getByRole('combobox', { name: 'Extents' })).toHaveValue('all');
   const curve = await openCurve(group);
   await expect(curve.getByText('No samples', { exact: true })).toBeVisible();
   await closeDialog(curve);
   await closeMappings(page);
   await mapBusColor(page, 'Derived', 'Frequency deviation (Hz)');
   await expect(pending).not.toHaveAttribute('title');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('a mapping of what a run recorded keeps its curve across extents and tabs, and the plot its place', async ({ page }) => {
+  await completedRun(page);
+  await openCase(page, small);
+  await runCase(page);
+  const results = page.getByRole('region', { name: 'Results', exact: true });
+  await expect(results).toBeVisible();
+  await mapBusColor(page, 'Derived', 'Frequency deviation (Hz)');
+  await page.getByRole('tab', { name: 'Results' }).click();
+  const time = results.getByRole('slider', { name: 'Simulation time' });
+  const position = await time.inputValue();
+  const canvas = await results.locator('canvas').elementHandle();
+  const group = await editMapping(page, 'Bus', 'Color');
+  const extents = group.getByRole('combobox', { name: 'Extents' });
   const dock = await openDock(page, 'Mappings');
   await expect(dock.locator('summary .c-ramp')).toHaveCount(0);
   await expect(dock.getByText('Least', { exact: true })).toHaveCount(0);
@@ -638,7 +648,7 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await expect(group.getByRole('checkbox')).toHaveCount(0);
   await expect(group.getByRole('radio')).toHaveCount(0);
   await expect(extents).toHaveValue('all');
-  await openCurve(group);
+  const curve = await openCurve(group);
   const ramp = curve.locator('.plot .c-ramp');
   const plot = curve.getByRole('button', { name: 'Mapping plot' });
   const chart = (await plot.boundingBox())!, bar = (await ramp.boundingBox())!;
@@ -685,11 +695,18 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await resultsTab.click();
   await expect(results).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
+});
 
+test('an elevation mapped by what a run recorded spans the whole run, or the time shown', async ({ page }) => {
+  await completedRun(page);
+  await openCase(page, small);
+  await runCase(page);
+  const tabs = page.getByRole('tablist', { name: 'Dock' });
+  const time = page.getByRole('region', { name: 'Results', exact: true }).getByRole('slider', { name: 'Simulation time' });
+  await expect(time).toBeVisible();
   const elevation = await mappingMenu(page, 'Bus', 'Elevation');
   await elevation.getByRole('group', { name: 'Monitor' }).getByRole('menuitemradio', { name: 'Vm', exact: true }).click();
   const panel = await editMapping(page, 'Bus', 'Elevation');
-  await expect(group).toBeVisible();
   await expect(panel.getByRole('combobox', { name: 'Extents' })).toHaveValue('all');
   const height = await openCurve(panel);
   await expect(height.locator('.xtick')).toHaveText(['0.7', '0.9', '1.1']);
@@ -700,7 +717,7 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await closeDialog(height);
   await panel.getByRole('combobox', { name: 'Extents' }).selectOption('shown');
   for (const [key, ticks] of [['Home', ['1', '1.05', '1.1']], ['End', ['0.7', '0.75', '0.8']]] as const) {
-    await resultsTab.click();
+    await tabs.getByRole('tab', { name: 'Results' }).click();
     await time.press(key);
     await tabs.getByRole('tab', { name: 'Mappings' }).click();
     await openCurve(panel);

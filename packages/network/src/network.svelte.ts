@@ -30,10 +30,14 @@ export interface NetworkInput {
 
 /** How a case is drawn: what its buses and branches are mapped by, and the scene that makes. */
 export class Network {
-  /** Its own mappings, which last as long as the case is open. */
   #own = $state.raw<Mappings>({});
   readonly opened: OpenCase;
-  constructor(private readonly input: NetworkInput) { this.opened = input.opened; }
+  constructor(private readonly input: NetworkInput, mappings: Mappings = {}) {
+    this.opened = input.opened;
+    this.#own = mappings;
+  }
+  /** Its own mappings, which last as long as the case is open. */
+  get mappings() { return this.#own; }
 
   readonly #site = $derived.by(() => this.input.site().network ?? {});
   readonly #earth = $derived.by(() => onEarth(this.input.preferences.value, this.opened.document.geographic));

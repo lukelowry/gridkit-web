@@ -32,12 +32,13 @@ class SharedFile implements LibraryFile {
   readonly size: number;
   readonly reference: string;
   readonly is: LibraryFile['is'];
-  #bytes: File | undefined;
+  #bytes = $state.raw<File>();
   #reading: { readonly life: AbortController; readonly bytes: Promise<File>; readers: number } | undefined;
 
   constructor(private readonly source: LibraryFile) {
     ({ name: this.name, stem: this.stem, size: this.size, reference: this.reference, is: this.is } = source);
   }
+  get file() { return this.#bytes ?? this.source.file; }
   async open({ signal }: Reading = {}) {
     signal?.throwIfAborted();
     if (this.#bytes) return this.#bytes;

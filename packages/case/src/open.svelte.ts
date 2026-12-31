@@ -1,5 +1,5 @@
 import {
-  CaseDocument, Models, stateRow, targetKey, type CaseIssue, type ElementRef, type ElementTarget, type FieldInfo, type Input, type JsonObject,
+  CaseDocument, Models, stateRow, targetKey, type ElementRef, type ElementTarget, type FieldInfo, type Input, type JsonObject,
   type NamedFile, type Partition,
 } from 'formats';
 import { connect, transfer } from 'rpc';
@@ -101,11 +101,6 @@ export class OpenCase {
     return this.worker.api.examples(this.#held(field, state), target, field, signal);
   }
   #held(field: string, state: OpenState | null) { return field.startsWith('state.') ? this.#id(state) : null; }
-
-  /** What is unfinished of the case, or of one element. */
-  issues(ref?: ElementRef, signal?: AbortSignal): Promise<readonly CaseIssue[]> {
-    return this.worker.api.issues(ref ? { collection: ref.collection, id: ref.id } : null, signal);
-  }
 
   /** The rows of one class, or of the case. The page reads them itself, and its worker only searches and sorts them. */
   table({ target, state = null, values = () => null, ranked = values }: TableSelection): TableRows {

@@ -12,6 +12,13 @@ export const json = (name: string, value: unknown) => name.endsWith('.msgpack')
 export const openFiles = (page: Page, ...files: ReturnType<typeof json>[]) =>
   page.getByLabel('Open case files', { exact: true }).setInputFiles(files);
 
+/** Loads the page again once it has kept its case, as `kept` says of it, and waits for the case to be open again. */
+export async function reload(page: Page, kept: Record<string, unknown> = {}) {
+  await expect.poll(() => page.evaluate(() => history.state)).toMatchObject(kept);
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^Case menu, / })).toBeVisible();
+}
+
 type DockTab = 'Config' | 'Results' | 'Mappings' | 'Model';
 /** Shows the dock's tab `name`, and answers its panel. */
 export async function openDock(page: Page, name: DockTab) {

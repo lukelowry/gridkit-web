@@ -42,21 +42,10 @@ export class Tutorials {
   start = async (tutorial: Tutorial, reading: Reading = {}) => {
     const { workspace } = this;
     if (workspace.session) workspace.dialogs.close('tutorials');
-    else if (!await workspace.openCase(() => this.#find(), reading)) return;
+    else if (!await workspace.openCase(async () => ({ entry: await workspace.find(({ stem }) => stem === tutorialCase, tutorialCase) }), reading)) return;
     this.#finished = null;
     this.#running = { tutorial, at: 0 };
   };
-  async #find() {
-    const { cases, notices } = this.workspace;
-    if (!cases) throw new Error('Library unavailable.');
-    if (!cases.catalog) {
-      void notices.announce('Reading library…');
-      await cases.refresh();
-    }
-    const entry = cases.catalog?.cases.find(entry => entry.stem === tutorialCase);
-    if (!entry) throw new Error(cases.error || `${tutorialCase} is not in the library.`);
-    return { entry };
-  }
   /** Ends the tutorial running, or puts away the one just finished. */
   stop = () => { this.#running = null; this.#finished = null; };
   /** Passes `step`, as the page sees it done or its button is pressed. */

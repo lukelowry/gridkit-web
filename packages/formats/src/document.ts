@@ -1,7 +1,7 @@
 import * as z from 'zod';
 import type { Bus, Case, FileIndex, Signal } from './case-file.js';
 import {
-  collections, fieldReader, portsOf, rowsByIdentifier, targetKey, targetOf,
+  collections, fieldReader, rowsByIdentifier, targetKey, targetOf,
   type Collection, type Connection, type ElementRecord, type ElementRef, type ElementTarget, type Position, type Space,
 } from './elements.js';
 import { FieldIndex, type FieldGroup } from './fields.js';
@@ -75,9 +75,6 @@ export class CaseDocument {
   readonly #file: FileIndex;
   readonly #elements = new Map<string, ElementRecord>();
   readonly #rows: Partial<Record<Collection, readonly ElementRecord[]>> = {};
-  #connected = false;
-  readonly #signalOutputs = new Map<string, number>();
-  readonly #possibleOutputs = new Set<number>();
   #fields: FieldIndex | undefined;
   readonly #ports = new Map<string, Ports>();
 
@@ -206,16 +203,6 @@ export class CaseDocument {
     const index = this.source.identifiers(collection).get(identifier);
     return index !== undefined && (index < 0 || this.ids(collection)[index] !== except?.id);
   }
-  #connections() {
-    if (this.#connected) return;
-    this.#connected = true;
-    for (const collection of ['buses', 'devices'] as const) for (const row of this.rows(collection)) this.#indexConnections(row);
-  }
-  /** A missing producer is inconclusive if an undeclared device has a port with this number. */
-  signalOutputCount(signal: ElementRef): number | undefined {
-    this.#connections();
-    return this.#signalOutputs.get(signal.id) ?? (this.#possibleOutputs.has(this.number(signal)) ? undefined : 0);
-  }
   number(connection: Connection): number {
     if (typeof connection === 'number') return connection;
     const address = this.source.byId.get(connection.id);
@@ -223,15 +210,5 @@ export class CaseDocument {
     const number = this.identifiers(address.collection)[address.index];
     if (typeof number !== 'number') throw new Error('Connections must target a bus or signal.');
     return number;
-  }
-  #indexConnections(row: ElementRecord): void {
-    const definitions = this.ports(targetOf(row));
-    for (const [name, port] of Object.entries(portsOf(row))) {
-      if (!definitions[name] && row.ref.collection === 'devices' && !this.models.get(String(row.value.class)) &&
-          (typeof port === 'number' || port.collection === 'signals')) this.#possibleOutputs.add(this.number(port));
-      if (typeof port === 'number') continue;
-      if (port.collection === 'signals' && definitions[name]?.direction === 'out')
-        this.#signalOutputs.set(port.id, (this.#signalOutputs.get(port.id) ?? 0) + 1);
-    }
   }
 }

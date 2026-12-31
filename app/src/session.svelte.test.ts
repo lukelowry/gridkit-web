@@ -105,12 +105,9 @@ it('says what a run started from once the next would have it otherwise, and what
   expect([session.simulation.run, session.origin]).toEqual([null, '']);
 });
 
-it('saves its case byte for byte, or first shows why it is unfinished', async () => {
-  const { app, session, host } = await testSession();
+it('saves its case byte for byte', async () => {
+  const { session, host } = await testSession();
   await session.download();
-  expect(app.dialogs.shown).toMatchObject([{ kind: 'issues' }]);
-  expect(host.save).not.toHaveBeenCalled();
-  await session.saveCase();
   const [name, file] = host.save.mock.calls[0]!;
   expect(name).toBe('example.case.msgpack');
   expect(await file.arrayBuffer()).toEqual(await smallCase().arrayBuffer());

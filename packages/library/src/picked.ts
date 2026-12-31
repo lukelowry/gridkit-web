@@ -5,7 +5,7 @@ import { caseEntry, libraryFile, LibraryError, sortedCases, type LibraryCase, ty
 export const pickedFile = (file: File): LibraryFile => libraryFile(file.name, file.size, async ({ signal } = {}) => {
   signal?.throwIfAborted();
   return file;
-});
+}, file);
 
 /** The cases among `files`. Picked files have no folders: each input belongs to the case with the longest matching stem. */
 export function pickedCases(files: readonly File[]): LibraryCase[] {

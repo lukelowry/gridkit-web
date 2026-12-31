@@ -116,7 +116,7 @@ it('indexes mixed field types and presence once and keeps metadata immutable', (
   expect(testDocument(emptyCase()).fields({ collection: 'buses' }).find(field => field.id === 'params.kv')?.presence).toEqual({ present: 0, total: 0 });
 });
 
-it('reads a bus’s split native signal ports and counts its outgoing references', () => {
+it('reads a bus’s split native signal ports', () => {
   const value = input(), document = testDocument({ ...value, buses: [
     { ...value.buses[0]!, class: 'SignalVoltageIn', ports_in: { vr: 0, vi: 1 }, ports_out: { ir: 2, ii: 3 } },
     { ...value.buses[1]!, class: 'SignalVoltageOut' },
@@ -124,7 +124,6 @@ it('reads a bus’s split native signal ports and counts its outgoing references
   const row = document.rows('buses')[0]!;
   expect(row.value.ports.vr).toEqual(document.find('signals', 0));
   expect(row.value.ports.ir).toEqual(document.find('signals', 2));
-  expect(document.signalOutputCount(document.find('signals', 2)!)).toBe(1);
   expect(document.ports({ collection: 'buses' }).vr).toMatchObject({ target: 'signals', direction: 'both' });
 });
 

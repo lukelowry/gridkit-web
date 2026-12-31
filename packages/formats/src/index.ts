@@ -6,7 +6,6 @@ export type { Connection, ElementRecord, ElementRef, ElementTarget, Space } from
 export type { FieldInfo } from './fields.js';
 export { branch, nominalVoltage, outputIds } from './network.js';
 export { Models, modelsSchema, type Model } from './models.js';
-export { caseIssues, type CaseIssue } from './readiness.js';
 
 // The other input files, and how any is named and read.
 export { indexState, stateFields, stateRow, type State, type StateRows } from './state.js';

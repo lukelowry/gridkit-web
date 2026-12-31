@@ -20,7 +20,7 @@
 
 {#snippet recovery()}
   {#await retried || replaced() then canReload}
-    {#if canReload}<button type="button" class="secondary" onclick={reload.run} title="Reloading closes the current case.">{reload.label}</button>{/if}
+    {#if canReload}<button type="button" class="secondary" onclick={reload.run}>{reload.label}</button>{/if}
   {/await}
   <button type="button" class="primary" onclick={retry}>Try again</button>
 {/snippet}
@@ -32,7 +32,6 @@
       <div class="load-message">
         {#if failure}
           <p role="alert">{dialog.label} could not be loaded.</p>
-          {#if retried}<p>Reloading closes the current case.</p>{/if}
           {#if failure.detail}
             <details class="c-details">
               <summary><Icon name="chevron" />Error details</summary>

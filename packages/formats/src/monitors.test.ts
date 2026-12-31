@@ -114,7 +114,6 @@ it('reads the fields, native connections and recording of a newly declared devic
   expect(record.value.ports).toEqual({ terminal: document.find('buses', 1), drive: document.find('signals', 2), result: signal });
   expect(document.ports(target).drive?.direction).toBe('in');
   expect(document.ports(target).result?.direction).toBe('out');
-  expect(document.signalOutputCount(signal)).toBe(1);
   expect(document.fields(target).find(field => field.id === 'params.gain')).toMatchObject({ label: 'Input gain', kind: 'number', unit: 'V/A' });
   const state = await testState({ header: {}, devices: { probe: { offset: 0.25 } } }, owner);
   expect(stateFields(document, state, target)).toMatchObject([{ id: 'state.offset', label: 'Starting offset', kind: 'number', unit: 'V' }]);

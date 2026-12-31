@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import fixture from 'formats/test/small.case.json' with { type: 'json' };
 import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
-import { addCurvePoint, smoothCurve, closeDialog, closeDock, openCurve, caseCommand, dockCommand, dockOptions, inputMenu, json, mappingMenu, mappingPicker, mappingRow, openDock, openFiles, closeMappings, editMapping, showSection, showTable } from './app.js';
+import { addCurvePoint, smoothCurve, closeDialog, closeDock, openCurve, caseCommand, dockCommand, dockOptions, inputMenu, json, mappingMenu, mappingPicker, mappingRow, openDock, openFiles, closeMappings, editMapping, reload, showSection, showTable } from './app.js';
 
 async function openCase(page: Page, value: { readonly header: { readonly case_name: string }; readonly [key: string]: unknown } = fixture) {
   await openFiles(page, json('example.case.msgpack', value));
@@ -36,11 +36,10 @@ async function navigate(page: Page, section: string) {
   } else await showTable(page, section as 'Parameters' | 'State');
 }
 
-async function downloadCase(page: Page, unfinished = false) {
+async function downloadCase(page: Page) {
   await showCaseInfo(page);
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download case', exact: true }).click();
-  if (unfinished) await page.getByRole('button', { name: 'Download unfinished case', exact: true }).click();
   const file = await downloading;
   return file;
 }
@@ -524,10 +523,8 @@ test('Settings retries a failed panel download without closing the case', async 
   await details.locator('summary').click();
   await expect(details.locator('p')).toBeVisible();
   const retry = dialog.getByRole('button', { name: 'Try again' });
-  const reload = dialog.getByRole('button', { name: 'Reload page' });
   await retry.click();
-  await expect(reload).toBeVisible();
-  await expect(dialog.getByText('Reloading closes the current case.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Reload page' })).toBeVisible();
   await page.unroute(chunk);
   await retry.click();
   await expect(dialog.getByRole('combobox', { name: 'Theme', exact: true })).toBeVisible();
@@ -585,9 +582,9 @@ test('preferences apply at once, reset, and persist', async ({ page }) => {
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(dialog.getByRole('button', { name: /^(Apply|Cancel)$/ })).toHaveCount(0);
-  await page.reload();
+  await reload(page);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await openCase(page);
+  await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
   await caseCommand(page, 'Settings');
   await page.getByRole('button', { name: 'Reset Theme', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
@@ -781,11 +778,9 @@ test('edited settings never prompt on reload or case close', async ({ page }) =>
   await page.getByRole('spinbutton', { name: 'Interaction Navigation Picking tolerance' }).fill('15');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.reload();
-  await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
-  await openCase(page);
+  await reload(page, { study: { tmax: 3 } });
   await openDock(page, 'Config');
-  await page.getByLabel('Duration', { exact: true }).fill('3');
+  await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('3');
   await caseCommand(page, 'Close case');
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open from library…' })).toBeFocused();
@@ -794,6 +789,36 @@ test('edited settings never prompt on reload or case close', async ({ page }) =>
   expect(await page.evaluate(() => {
     const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented;
   })).toBe(false);
+});
+
+test('a reload opens the case again with its state, solver file and mappings, until it is closed', async ({ page }) => {
+  const failures: string[] = [];
+  page.on('pageerror', error => failures.push(error.message));
+  await page.goto('./');
+  await openFiles(page, json('example.case.msgpack', fixture), json('example.state.msgpack', { header: {}, buses: { 1: { Vr: 1 } } }));
+  await (await openDock(page, 'Config')).getByLabel('Duration', { exact: true }).fill('3');
+  await page.getByRole('button', { name: 'Add bus fault', exact: true }).click();
+  await (await mappingMenu(page, 'Bus', 'Radius')).getByRole('menuitemradio', { name: 'number', exact: true }).click();
+  const radius = await editMapping(page, 'Bus', 'Radius'), curve = await openCurve(radius), point = curve.getByRole('button', { name: /^Point 2,/ });
+  await point.press('ArrowDown');
+  const edited = (await point.getAttribute('aria-label'))!;
+  await closeDialog(curve);
+  await reload(page, { study: { tmax: 3, events: [{ type: 'fault_on' }, { type: 'fault_off' }] },
+    mappings: { buses: { radius: { field: 'number', curve: { anchors: [[0, 3], [1, expect.closeTo(11.91)]] } } } } });
+  await expect(page.getByRole('region', { name: 'Welcome' })).toHaveCount(0);
+  await expect((await openDock(page, 'Config')).getByLabel('Duration', { exact: true })).toHaveValue('3');
+  await expect(page.getByRole('button', { name: /^Remove event / })).toHaveCount(2);
+  await openCurve(await editMapping(page, 'Bus', 'Radius'));
+  await expect(point).toHaveAccessibleName(edited);
+  await closeDialog(curve);
+  await expect((await inputMenu(page, 'State')).getByRole('menuitemradio', { name: 'Default State' })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await caseCommand(page, 'Close case');
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
+  await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false');
+  expect(failures).toEqual([]);
 });
 
 test('interaction preferences apply and reset', async ({ page }) => {
@@ -809,8 +834,7 @@ test('interaction preferences apply and reset', async ({ page }) => {
   await expect(page.getByLabel('Interaction scope')).toHaveCount(0);
   await page.getByRole('spinbutton', { name: 'Interaction Navigation Picking tolerance' }).fill('14');
   await page.getByRole('spinbutton', { name: 'Interaction Navigation Picking tolerance' }).press('Tab');
-  await page.reload();
-  await openCase(page);
+  await reload(page);
   await caseCommand(page, 'Settings');
   await category('Interaction').click();
   await expect(page.getByLabel('Interaction scope')).toHaveCount(0);
@@ -850,18 +874,16 @@ test('10k bus tables keep DOM bounded and properties read-only', async ({ page }
   await expect(page.getByLabel('Element name')).toHaveAttribute('readonly', '');
 });
 
-test('case issues open read-only properties and preserve unfinished downloads', async ({ page }) => {
+test('an incomplete case shows what it holds and downloads unchanged', async ({ page }) => {
   const incomplete = { ...fixture, devices: [{ ...fixture.devices[0]!, ports: { bus1: 1 } }] };
   await page.goto('./');
   await openCase(page, incomplete);
-  await showCaseInfo(page);
-  await page.getByRole('button', { name: 'Download case', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Needs attention', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'View Branch line-1', exact: true }).click();
+  await navigate(page, 'Devices');
+  await page.getByRole('grid').getByRole('gridcell', { name: 'line-1', exact: true }).dblclick();
   await expect(page.getByLabel('To bus')).toHaveValue('Not connected');
   await expect(page.getByLabel('To bus')).toHaveAttribute('readonly', '');
   await page.getByRole('button', { name: 'Close element', exact: true }).click();
-  const downloaded = await downloadCase(page, true);
+  const downloaded = await downloadCase(page);
   const saved = await readFile((await downloaded.path())!);
   expect(saved.equals(json('example.case.msgpack', incomplete).buffer)).toBe(true);
 });
@@ -1047,7 +1069,7 @@ test('mappings expand inline and each dock section offers its own properties', a
   await expect(branchAdd).toBeVisible();
   await closeMappings(page);
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.reload();
+  await caseCommand(page, 'Close case');
   await openCase(page);
   const fresh = await mappingMenu(page, 'Bus', 'Radius');
   await expect(fresh.getByRole('menuitemradio', { name: 'number', exact: true })).toHaveAttribute('aria-checked', 'false');

@@ -180,5 +180,6 @@ test('a page whose files were replaced since it opened says so, and offers the p
   const reloaded = page.waitForRequest(request => request.isNavigationRequest());
   await page.getByRole('button', { name: 'Reload page', exact: true }).click();
   await reloaded;
+  await expect(page.getByRole('button', { name: /^Case menu, / })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 });

@@ -12,6 +12,15 @@ const rampNames = ramps.filter(entry => entry.kind !== 'categorical').map(entry 
 /** What a mapping colors by: a colormap of its own, or one that every mapping shares and the settings or the ground choose. */
 export type Palette = Colormap | SharedPalette;
 type SharedPalette = 'sequential' | 'diverging' | 'voltage';
+/** A palette as it is kept. */
+export const paletteSchema: z.ZodType<Palette> = z.union([
+  z.enum(['sequential', 'diverging', 'voltage']),
+  z.enum(ramps.map(({ name }) => name) as [ColormapName, ...ColormapName[]]),
+  z.object({
+    kind: z.enum(['sequential', 'diverging', 'cyclic', 'categorical']), colors: z.array(z.union([z.string(), z.tuple([z.number(), z.string()])])),
+    values: z.array(z.union([z.number(), z.string()])).exactOptional(), categories: z.array(z.string()).exactOptional(),
+  }),
+]);
 /** A palette setting: one of latkit's ramps, or 2 to 9 colors from low to high. */
 export type PaletteSetting = ColormapName | readonly string[];
 /** What shared palettes are drawn in, and the ground their colors are fitted to. */

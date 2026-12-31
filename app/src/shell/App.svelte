@@ -20,7 +20,6 @@
   import Notice from 'ui/Notice.svelte';
   import Toasts from 'ui/Toasts.svelte';
   import CaseDetails from '../case/CaseDetails.svelte';
-  import CaseIssues from '../case/CaseIssues.svelte';
   import ElementDialog from '../case/ElementDialog.svelte';
   import type { ExportRequest } from '../export/export.js';
   import { focusable } from '../focus.js';
@@ -143,9 +142,6 @@
         {/if}
       {/snippet}
     </Lazy>
-  {:else if dialog.kind === 'issues'}
-    <CaseIssues document={opened.document} issues={dialog.issues} ondownload={session.saveCase} {onclose}
-      onopen={ref => { if (ref) session.open(ref); else dialogs.open({ kind: 'case' }); }} />
   {/if}
 {/each}
 

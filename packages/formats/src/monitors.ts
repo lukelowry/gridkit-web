@@ -1,7 +1,7 @@
 import * as z from 'zod';
 import type { CaseDocument } from './document.js';
 import { targetKey, type ElementTarget } from './elements.js';
-import { busClasses, busMonitors, outputIds } from './network.js';
+import { busMonitors, outputIds } from './network.js';
 import type { Models } from './models.js';
 
 /** An output of the elements `target` names that a view reads: a run records it beside what it always records. */
@@ -47,7 +47,6 @@ function selectionOf(document: CaseDocument, wanted: readonly WantedOutput[], mo
       if (target.collection !== collection) continue;
       const kind = target.class!;
       const scope = bus ? 'Bus' : kind;
-      if (bus && !busClasses.has(kind)) throw new Error(`Unknown model: ${kind}.`);
       const available = recordableOutputs(target, models);
       const names = new Set<string>(defaults(collection, available));
       for (const item of wanted) if (item.collection === collection && (!item.class || item.class === kind))

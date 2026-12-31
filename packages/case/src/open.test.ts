@@ -23,21 +23,12 @@ it('gives a solver the exact bytes of its case, named by them', async () => {
   expect(changed.name).toBe('changed');
 });
 
-it('checks the case when asked, and gives an element only its own issues', async () => {
-  const opened = await openTestCase(), [line, device] = opened.document.rows('devices');
-  const all = await opened.issues();
-  expect(all).toMatchObject([{ field: 'ports.input', ref: device!.ref }]);
-  expect(await opened.issues(device!.ref)).toEqual(all);
-  expect(await opened.issues(line!.ref)).toEqual([]);
-});
-
 it('reads the case and its state again with other models', async () => {
   const opened = await openTestCase(fixture, Models.empty), device = opened.document.rows('devices')[1]!;
   const { value: state } = await opened.openState(stateFile({ devices: { 'line-1': { tap: 1 } } }), signal);
   const phase = () => state.fields(branch).some(field => field.id === 'state.phase');
   expect(phase()).toBe(false);
   expect(device.value.ports.input).toBe(0);
-  expect(await opened.issues()).toEqual([]);
   // The last models given win, and nothing shows them half read.
   void opened.setModels(new Models([testModels.get('Branch')!]));
   expect(opened.refreshing).toBe(true);
@@ -45,7 +36,6 @@ it('reads the case and its state again with other models', async () => {
   await vi.waitFor(() => expect(opened.refreshing).toBe(false));
   expect(phase()).toBe(true);
   expect(opened.document.get(device.ref)?.value.ports.input).toEqual(opened.document.find('signals', 0));
-  expect(await opened.issues()).toMatchObject([{ field: 'ports.input' }]);
   expect(opened.modelsIssue).toBe('');
 });
 

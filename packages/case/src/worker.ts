@@ -1,6 +1,6 @@
 import {
-  CaseDocument, caseIssues, collections, indexCase, indexPartition, indexState, Models, readInput, stateFields, stateRow, targetKey,
-  type CaseIssue, type ElementRef, type ElementTarget, type FieldInfo, type FileIndex, type Model, type State, type StateRows,
+  CaseDocument, collections, indexCase, indexPartition, indexState, Models, readInput, stateFields, stateRow, targetKey,
+  type ElementTarget, type FieldInfo, type FileIndex, type Model, type State, type StateRows,
 } from 'formats';
 import { expose, transfer, type Port } from 'rpc';
 import type { TableSort } from 'ui';
@@ -27,7 +27,6 @@ interface TableOrder {
 function caseWorker() {
   let document: CaseDocument, index: FileIndex, source: Blob;
   let loading: Promise<void> | undefined;
-  let issues: { all: CaseIssue[]; byId: Map<string, CaseIssue[]> } | undefined;
   let state: { readonly id: number; readonly values: State; readonly fields: ReadState['fields'] } | undefined;
   const entries = new Map<string, readonly EntryLabel[]>();
 
@@ -62,21 +61,10 @@ function caseWorker() {
     /** Reads the same case with other models, and what the state then gives it. */
     setModels(models: readonly Model[]) {
       document = document.withModels(new Models(models));
-      issues = undefined;
       if (!state) return;
       const fields = fieldsOf(state.values);
       state = { ...state, fields };
       return { id: state.id, fields };
-    },
-    /** What is unfinished of the case, or of one element. */
-    async issues(ref?: ElementRef | null, _signal?: AbortSignal): Promise<readonly CaseIssue[]> {
-      await rows();
-      if (!issues) {
-        const all = caseIssues(document), byId = new Map<string, CaseIssue[]>();
-        for (const issue of all) if (issue.ref) (byId.get(issue.ref.id) ?? byId.set(issue.ref.id, []).get(issue.ref.id)!).push(issue);
-        issues = { all, byId };
-      }
-      return ref ? issues.byId.get(ref.id) ?? [] : issues.all;
     },
     async openState(id: number, file: File, _signal?: AbortSignal) {
       const { digest, data, value: values } = await readInput(file, bytes => indexState(bytes, document)), fields = fieldsOf(values);

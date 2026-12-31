@@ -1,5 +1,6 @@
 // How a case is drawn, and what its marks are mapped by.
 export { Network } from './network.svelte.js';
+export { mappingsSchema, type Mappings } from './mappings.js';
 export { NetworkData } from './data.js';
 export { undocked, type Dock } from './dock.js';
 
