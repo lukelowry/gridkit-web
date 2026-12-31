@@ -1,6 +1,6 @@
 import { Models, modelsSchema, type Model } from '../src/models.js';
 
-// A few device models for case and UI tests. Engine smoke tests use the complete manifest from each image.
+// A few device models for case and UI tests. The gridkit package's tests use GridKit's complete manifest.
 const port = (name: string) => ({ name, description: name });
 const field = (name: string, description = name, units = 'p.u.') => ({ name, description, units });
 const model = (name: string, fields: Partial<Model> = {}): Model => ({

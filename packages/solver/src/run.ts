@@ -50,7 +50,7 @@ export interface Run {
 }
 
 export interface Solver {
-  /** Component versions and the build's fingerprint. */
+  /** The solver's version and its components'. */
   readonly versions: Readonly<Record<string, string>>;
   readonly models: Models;
   /** Runs `input` and answers at once; `hear` is told of each step until it ends. */

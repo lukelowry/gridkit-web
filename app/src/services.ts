@@ -18,8 +18,6 @@ export function services(base: URL): Services {
       if (libraryIssue) throw new LibraryError('unsupported', libraryIssue);
       return library === null ? null : createLibrary(new URL(library));
     },
-    async solver(signal) {
-      return openGridKit((await config()).solver, () => new Worker(new URL('./run.worker.ts', import.meta.url), { type: 'module' }), signal);
-    },
+    solver: signal => openGridKit(() => new Worker(new URL('./run.worker.ts', import.meta.url), { type: 'module' }), signal),
   };
 }

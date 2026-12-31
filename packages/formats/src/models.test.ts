@@ -5,7 +5,7 @@ const entry = { name: 'external', description: 'External signal' };
 const model = { class: 'NewDevice', description: 'A new device', buses: [], inputs: [entry], outputs: [], parameters: [],
   monitors: [{ ...entry, units: '' }], initial_values: [] };
 
-it('indexes the image rows and freezes their nested metadata', () => {
+it('indexes the manifest\'s rows and freezes their nested metadata', () => {
   const info = modelsSchema.parse([model]);
   const models = new Models(info);
   expect(models.get('NewDevice')).toBe(info[0]);

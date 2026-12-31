@@ -6,10 +6,10 @@ import example from 'formats/test/small.case.json' with { type: 'json' };
 // The case parser fixture includes an unknown device for inspection tests.
 export const small = { ...example, devices: example.devices.filter(device => device.class === 'Branch'), signals: [] };
 
-/** The file `name` of the GridKit the page runs. */
-export const engineFile = (name: string) => '**/engines/gridkit/' + name;
+/** The file `name` of the GridKit the page runs, as the build names it. */
+export const engineFile = (name: string) => '**/assets/' + name.replace('.', '-*.');
 /** Where a stand-in's run asks what it records. */
-export const runs = engineFile('run');
+export const runs = '**/assets/run';
 /** GridKit's module, as its worker uses it. Main holds that worker, as GridKit's does, until the test answers with what to record. */
 const module = `export default async ({ print }) => {
   const files = {};
@@ -56,7 +56,6 @@ function given(request: Request) {
 /** A GridKit whose runs complete with two real rows. Answers the solver files they took, and how many files those name. */
 export async function completedRun(page: Page) {
   const taken: Record<string, unknown>[] = [];
-  await page.route(engineFile('versions.json'), route => route.fulfill({ json: { GridKit: 'test' } }));
   await page.route(engineFile('component-manifest.json'), route => route.fulfill({ json: [...testModels] }));
   await page.route(engineFile('DynamicSimulation.mjs'), route => route.fulfill({ contentType: 'text/javascript', body: module }));
   await page.route(engineFile('DynamicSimulation.wasm'), route => route.fulfill({ contentType: 'application/wasm', body: Buffer.from('\0asm\x01\0\0\0', 'latin1') }));
@@ -75,7 +74,7 @@ export async function completedRun(page: Page) {
 export async function runningRun(page: Page) {
   await completedRun(page);
   let submitted = 0, stopped = 0;
-  page.on('requestfailed', request => { if (request.url().endsWith('/engines/gridkit/run')) stopped++; });
+  page.on('requestfailed', request => { if (request.url().endsWith('/assets/run')) stopped++; });
   await page.route(runs, () => { submitted++; });
   return { submitted: () => submitted, stopped: () => stopped };
 }

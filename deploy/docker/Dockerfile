@@ -1,4 +1,4 @@
-# The app and GridKit, served by Caddy. A syntax line would fetch the published GridKit even where a local build has its tag.
+# The app, with GridKit, served by Caddy.
 FROM node:24.23.0-alpine AS app
 WORKDIR /build
 RUN corepack enable
@@ -15,7 +15,6 @@ FROM caddy:2.11.9-alpine
 COPY deploy/docker/Caddyfile /etc/caddy/
 COPY --from=app /build/app/build/headers.caddy /etc/caddy/
 COPY --from=app /build/app/dist/web/ /srv/
-COPY --from=ghcr.io/birchfieldresearchgroup/gridkit-wasm:develop / /srv/engines/gridkit/
 ENV XDG_DATA_HOME=/tmp/caddy/data XDG_CONFIG_HOME=/tmp/caddy/config
 USER 10001:10001
 RUN --network=none caddy validate --config /etc/caddy/Caddyfile

@@ -2,11 +2,11 @@ import { defaultStudy, eventsOf } from 'formats';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { columnCount, type RunUpdate, type Solver } from 'solver';
 import { emptyCase } from 'formats/test/inputs.ts';
-import { follow, openBuilt } from './gridkit.js';
+import { follow, openHere } from './gridkit.js';
 import { columnsOf, libraryCase, libraryPartition, libraryState, studyOf } from './studies.js';
 
 let solver: Solver;
-beforeAll(async () => { solver = await openBuilt(); });
+beforeAll(async () => { solver = await openHere(); });
 const signal = () => AbortSignal.timeout(120_000), short = { ...defaultStudy(), tmax: 0.1 };
 const completed = (update: RunUpdate) => { expect(update, update.error?.message).toMatchObject({ state: 'completed' }); return update.fields!; };
 
@@ -97,7 +97,7 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
 
   it('stops a long run at once, keeping what it recorded, and says why GridKit refuses one', async () => {
     const text = await libraryCase('IEEE39');
-    const { input } = studyOf(text, solver.models, { ...defaultStudy(), tmax: 300, dt_monitor: 0.0001 }, { outputs: [{ collection: 'buses', output: 'Vm' }] });
+    const { input } = studyOf(text, solver.models, { ...defaultStudy(), tmax: 300, dt_monitor: 0.001 }, { outputs: [{ collection: 'buses', output: 'Vm' }] });
     const { run, updates, ended } = follow(solver, input);
     await expect.poll(() => updates.at(-1)?.rows, { timeout: 60_000 }).toBeGreaterThan(0);
     await run.stop();

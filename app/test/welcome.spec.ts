@@ -124,7 +124,7 @@ test('an invalid file leaves the landing page usable without storage or site set
 });
 
 test('a case whose views fail to load can be closed back to the landing page', async ({ page }) => {
-  await page.route('**/config.json', route => route.fulfill({ json: { solver: 'engines/gridkit/DynamicSimulation.mjs', library: null } }));
+  await page.route('**/config.json', route => route.fulfill({ json: { library: null } }));
   await page.route('**/assets/App-*.js', route => route.abort());
   await page.goto('/');
   await openFiles(page, json('example.case.msgpack', fixture));
@@ -137,7 +137,7 @@ test('a case whose views fail to load can be closed back to the landing page', a
 test('welcome loads shared styles and what a case opens into, and defers optional panels', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', request => requests.push(new URL(request.url()).pathname));
-  await page.route('**/config.json', route => route.fulfill({ json: { solver: 'engines/gridkit/DynamicSimulation.mjs', library: null } }));
+  await page.route('**/config.json', route => route.fulfill({ json: { library: null } }));
   await page.goto('/');
   await page.waitForFunction(() => performance.getEntriesByName('gridkit:services').length > 0);
   await expect(page.getByRole('region', { name: 'Welcome', exact: true })).toBeVisible();
@@ -145,7 +145,7 @@ test('welcome loads shared styles and what a case opens into, and defers optiona
   await expect.poll(() => prepared.filter(pattern => !requests.some(path => pattern.test(path))).map(String)).toEqual([]);
   expect(requests.filter(path => /\.bin$|PreferencesDialog-|ExportDialog-|ResultsDock-/.test(path))).toEqual([]);
   // GridKit itself is downloaded for the first run.
-  expect(requests.filter(path => path.startsWith('/engines/')).sort()).toEqual(['component-manifest.json', 'versions.json'].map(name => '/engines/gridkit/' + name));
+  expect(requests.filter(path => /\/(DynamicSimulation|component-manifest)-/.test(path))).toEqual([expect.stringMatching(/\/component-manifest-[\w-]+\.json$/)]);
   const stylesAtStartup = requests.filter(path => path.endsWith('.css'));
   expect(stylesAtStartup).toHaveLength(1);
   await page.route(url => url.pathname.endsWith('.css'), route => route.abort('failed'));

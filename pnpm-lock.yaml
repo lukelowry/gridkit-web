@@ -147,15 +147,15 @@ importers:
 
   packages/gridkit:
     dependencies:
+      '@birchfieldresearchgroup/gridkit-wasm':
+        specifier: https://github.com/BirchfieldResearchGroup/gridkit-dist/releases/download/v0.3.0-L2/gridkit-wasm.tgz
+        version: https://github.com/BirchfieldResearchGroup/gridkit-dist/releases/download/v0.3.0-L2/gridkit-wasm.tgz
       formats:
         specifier: workspace:*
         version: link:../formats
       solver:
         specifier: workspace:*
         version: link:../solver
-      zod:
-        specifier: 'catalog:'
-        version: 4.6.7
 
   packages/library:
     dependencies:
@@ -391,6 +391,10 @@ packages:
     engines: {node: '>=22.12.0'}
     peerDependencies:
       playwright-core: '>= 1.0.0'
+
+  '@birchfieldresearchgroup/gridkit-wasm@https://github.com/BirchfieldResearchGroup/gridkit-dist/releases/download/v0.3.0-L2/gridkit-wasm.tgz':
+    resolution: {integrity: sha512-iwJncoOEz+qu1X7Pl+2HdUSn75fUPXh5JbpxZ8//MBPElAP102JqxG/a+6s3mv5mfdMNaiPdUupzNV4x5LrLjQ==, tarball: https://github.com/BirchfieldResearchGroup/gridkit-dist/releases/download/v0.3.0-L2/gridkit-wasm.tgz}
+    version: 0.3.0-L2
 
   '@cloudflare/kv-asset-handler@0.5.1':
     resolution: {integrity: sha512-48OysfSW3MkQY1XjkhkpPkgrEkOvgfoyHzA2eyX5wpzFpijC02uWigv3hkNdJdT3C7ybW/U17yYHXeR68pLeww==}
@@ -1612,6 +1616,8 @@ snapshots:
     dependencies:
       axe-core: 4.14.1
       playwright-core: 1.66.1
+
+  '@birchfieldresearchgroup/gridkit-wasm@https://github.com/BirchfieldResearchGroup/gridkit-dist/releases/download/v0.3.0-L2/gridkit-wasm.tgz': {}
 
   '@cloudflare/kv-asset-handler@0.5.1': {}
 

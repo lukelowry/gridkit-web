@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import fixture from '../../library/cases/IEEE39/IEEE39.case.json' with { type: 'json' };
+import gridkit from '../../packages/gridkit/node_modules/@birchfieldresearchgroup/gridkit-wasm/package.json' with { type: 'json' };
 import { small, completedRun, engineFile, runningRun, runs } from './fixtures/completed-run.js';
 import { addCurvePoint, smoothCurve, closeDialog, openCurve, caseCommand, dockCommand, inputMenu, json, mappingMenu, mappingRow, openFiles, closeMappings, editMapping, monitorSignals, openDock, plotMenu, plotSignal, reload, showSection, showTable, runCase } from './app.js';
 
@@ -25,30 +26,17 @@ async function mapBusColor(page: Page, group: 'Monitor' | 'Derived', signal: str
   await (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: group, exact: true }).getByRole('menuitemradio', { name: signal, exact: true }).click();
 }
 
-
-const digest = 'a'.repeat(64);
-for (const name of ['gridkit-wasm', 'local']) {
-  test(`About identifies the solver image for ${name}`, async ({ page }) => {
-    const image = `ghcr.io/birchfieldresearchgroup/${name}:develop`;
-    const versions = { GridKit: 'develop @ 1234567', Build: digest, SUNDIALS: '7.9.0', ...name !== 'local' && { Image: image } };
-    await completedRun(page);
-    await page.route(engineFile('versions.json'), route => route.fulfill({ json: versions }));
-    await openCase(page, small);
-    await caseCommand(page, 'Settings');
-    const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
-    await showSection(dialog, 'About');
-    await expect(dialog.getByText('7.9.0', { exact: true })).toBeVisible();
-    await expect(dialog).not.toContainText(digest);
-    await expect(dialog).not.toContainText(versions.GridKit);
-    const link = dialog.getByRole('link');
-    if (name === 'local') await expect(link).toHaveCount(0);
-    else {
-      await expect(link).toHaveText(`${name}:develop`);
-      await expect(link).toHaveAttribute('title', image);
-      await expect(link).toHaveAttribute('href', `https://github.com/orgs/birchfieldresearchgroup/packages/container/package/${name}`);
-    }
-  });
-}
+test('About names the GridKit release the page runs, and links to it', async ({ page }) => {
+  await completedRun(page);
+  await openCase(page, small);
+  await caseCommand(page, 'Settings');
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await showSection(dialog, 'About');
+  const link = dialog.getByRole('link');
+  await expect(link).toHaveText(gridkit.version);
+  await expect(link).toHaveAttribute('href', `https://github.com/BirchfieldResearchGroup/gridkit-dist/releases/tag/v${gridkit.version}`);
+  await expect(dialog.getByText('SUNDIALS', { exact: true })).toBeVisible();
+});
 
 test('Export draws the network, with the plot of a run beside it, and leaves the dock as it was', async ({ page }) => {
   await completedRun(page);
@@ -505,13 +493,13 @@ test('closing a running case stops its run', async ({ page }) => {
 test('solver connection recovery retries from its notice and keeps Run in place', async ({ page }) => {
   let offline = true;
   await completedRun(page);
-  await page.route(engineFile('versions.json'), route => offline ? route.fulfill({ status: 503 }) : route.fallback());
+  await page.route(engineFile('component-manifest.json'), route => offline ? route.fulfill({ status: 503 }) : route.fallback());
   await openCase(page, small);
   const notice = page.getByRole('region', { name: 'Notifications' });
   // Config shows solver connection errors while it is open.
   await expect(notice).toHaveCount(0);
   await openDock(page, 'Config');
-  await expect(notice.getByRole('alert')).toContainText('GridKit could not load versions.json (503).');
+  await expect(notice.getByRole('alert')).toContainText('GridKit could not load component-manifest.json (503).');
   const run = page.getByRole('button', { name: 'Run simulation', exact: true });
   const bounds = await run.boundingBox();
   const retry = notice.getByRole('button', { name: 'Retry connection', exact: true });

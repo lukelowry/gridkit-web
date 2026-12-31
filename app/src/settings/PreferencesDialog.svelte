@@ -17,13 +17,11 @@
     preferences: AppPreferences; site: SiteRenderer;
     /** Whether the case open places its buses on the earth. */
     geographic: boolean;
-    /** The solver's parts, once it has answered. */
+    /** The solver's version and its components', once it has answered. */
     versions: Readonly<Record<string, string>>;
     onclose: () => void;
   } = $props();
   const notices = getNotices(), { value } = $derived(preferences);
-  const image = $derived(versions.Image);
-  const components = $derived(Object.entries(versions).filter(([name]) => !['GridKit', 'Build', 'Image'].includes(name)));
   const maps = $derived(geographyOptions(site.geography, value.geography));
   const drawn = $derived({ earth: onEarth(value, geographic), filled: !!(maps.style?.land || maps.style?.water) });
   const enabled = (key: SettingKey) => key in networkFields
@@ -39,7 +37,7 @@
   const matches = (text: string) => { const within = ' ' + terms(text).join(' '); return words.every(word => within.includes(' ' + word)); };
   const showingAbout = $derived(active === 'about' && !words.length);
   const matchingAbout = $derived(words.length > 0 && matches(
-    `about software specifications version versions build gridkit web latkit svelte simulation solver ${image ? 'ghcr container image ' + image : ''} ${components.map(([name]) => name).join(' ')}`));
+    `about software specifications version versions build gridkit web latkit svelte simulation solver ${Object.keys(versions).join(' ')}`));
   // The network's theme, coordinates and mark styles are found together, as they are shown.
   const matchingStyles = $derived(words.length > 0 && matches('network theme coordinates geographic layout drawing axis buses branches style visible '
     + 'shape svg path symbol outline stroke glow radius opacity tint routing geodesic dashed edge attachment endpoint color colour transition blend '
@@ -82,7 +80,7 @@
     <SectionNav label="Settings section" sections={pages} active={words.length ? undefined : active} onselect={showPage} />
     {#if showingAbout}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (This read-only region needs focus for keyboard scrolling.) -->
-      <div class="property-list c-scroll-region" role="region" aria-label="Versions" tabindex="0"><AboutPanel {image} {components} /></div>
+      <div class="property-list c-scroll-region" role="region" aria-label="Versions" tabindex="0"><AboutPanel {versions} /></div>
     {/if}
     {#key `${active}:${words.length > 0}`}
       <div class="property-list c-scroll-region" hidden={showingAbout}>

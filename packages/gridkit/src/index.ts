@@ -1,34 +1,33 @@
+import module from '@birchfieldresearchgroup/gridkit-wasm?url';
+import wasm from '@birchfieldresearchgroup/gridkit-wasm/DynamicSimulation.wasm?url';
+import manifest from '@birchfieldresearchgroup/gridkit-wasm/component-manifest.json?url';
+import parts from '@birchfieldresearchgroup/gridkit-wasm/versions.json';
 import { Models, modelsSchema } from 'formats';
 import { SolverError, workerSolver, type Solver } from 'solver';
-import { z } from 'zod';
+import { version } from '../node_modules/@birchfieldresearchgroup/gridkit-wasm/package.json';
 import type { GridKit } from './engine.js';
 
-const versionsSchema = z.record(z.string(), z.string()).refine(value => !!value.GridKit).readonly();
+/** `name`, from where the build put it. */
+async function load(name: string, url: string, signal: AbortSignal | null = null) {
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new SolverError(response.status === 404 ? 'missing' : 'unavailable', `GridKit could not load ${name} (${response.status}).`);
+  return response;
+}
 
-/** GridKit as `address`, its image's DynamicSimulation.mjs, names it. Each run gets a `worker`, which serves the `gridkit` engine. */
-export async function openGridKit(address: string, worker: () => Worker | MessagePort, signal: AbortSignal): Promise<Solver> {
-  const beside = (name: string) => new URL(name, address);
-  async function load(name: string, signal: AbortSignal | null = null) {
-    const response = await fetch(beside(name), { signal });
-    if (!response.ok) throw new SolverError(response.status === 404 ? 'missing' : 'unavailable', `GridKit could not load ${name} (${response.status}).`);
-    return response;
-  }
-  async function read<T>(name: string, schema: z.ZodType<T>): Promise<T> {
-    const parsed = schema.safeParse(await (await load(name, signal)).json());
-    if (!parsed.success) throw new SolverError('unavailable', `GridKit's ${name} is invalid.`);
-    return parsed.data;
-  }
-  const [versions, models] = await Promise.all([read('versions.json', versionsSchema), read('component-manifest.json', modelsSchema)]);
+/** The GridKit release this package names. Each run gets a `worker`, which serves the `gridkit` engine. */
+export async function openGridKit(worker: () => Worker | MessagePort, signal: AbortSignal): Promise<Solver> {
+  const models = modelsSchema.safeParse(await (await load('component-manifest.json', manifest, signal)).json());
+  if (!models.success) throw new SolverError('unavailable', 'GridKit\'s component-manifest.json is invalid.');
 
   // Compiled at the first run and shared by the rest. A download that failed is tried once more, and again by the next run.
-  const compile = async () => WebAssembly.compileStreaming(await load('DynamicSimulation.wasm'));
-  let wasm: Promise<WebAssembly.Module> | undefined;
+  const compile = async () => WebAssembly.compileStreaming(await load('DynamicSimulation.wasm', wasm));
+  let program: Promise<WebAssembly.Module> | undefined;
   const setup = async (): Promise<GridKit> => {
-    try { return { address, wasm: await (wasm ??= compile().catch(compile)) }; }
+    try { return { address: module, wasm: await (program ??= compile().catch(compile)) }; }
     catch (cause) {
-      wasm = undefined;
+      program = undefined;
       throw cause instanceof SolverError ? cause : new SolverError('unavailable', `GridKit could not start: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
   };
-  return workerSolver({ versions, models: new Models(models, address), worker, setup });
+  return workerSolver({ versions: { ...parts, GridKit: version }, models: new Models(models.data, version), worker, setup });
 }

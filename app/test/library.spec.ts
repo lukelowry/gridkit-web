@@ -335,7 +335,7 @@ test('loads one index per visit and none on startup', async ({ page }) => {
 });
 
 test('a UI without a library offers none', async ({ page }) => {
-  await page.route('**/config.json', route => route.fulfill({ json: { solver: 'engines/gridkit/DynamicSimulation.mjs', library: null } }));
+  await page.route('**/config.json', route => route.fulfill({ json: { library: null } }));
   await page.goto('/');
   await settled(page);
   await expect(page.getByRole('button', { name: 'Open files…', exact: true })).toBeVisible();

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { version, buildId } from './version.ts';
 import { documentPolicyPlugin } from './build/headers.ts';
+import { licensesPlugin } from './build/licenses.ts';
 
 const canonical = 'https://app.gridkit.us/';
 const revision = process.env.BUILD_REVISION ?? '';
@@ -14,7 +15,7 @@ export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   // Relative, so one build serves from any path; the UI finds config.json, and its services, beside it.
   base: './',
-  plugins: [svelte(), documentPolicyPlugin, {
+  plugins: [svelte(), documentPolicyPlugin, licensesPlugin, {
     name: 'site-url',
     apply: (_, env) => env.mode === 'static',
     transformIndexHtml: () => [
