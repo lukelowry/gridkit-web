@@ -2,6 +2,7 @@ import config from '../public/config.json' with { type: 'json' };
 import { readFile } from 'node:fs/promises';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import fixture from 'formats/test/small.case.json' with { type: 'json' };
+import { engineFile } from './fixtures/completed-run.js';
 import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
 import { addCurvePoint, smoothCurve, closeDialog, closeDock, openCurve, caseCommand, dockCommand, inputMenu, json, mappingMenu, mappingPicker, mappingRow, openDock, openFiles, closeMappings, editMapping, reload, showSection, showTable } from './app.js';
 
@@ -47,6 +48,8 @@ async function downloadCase(page: Page) {
 test.beforeEach(async ({ page }) => {
   page.on('dialog', dialog => dialog.accept());
   await page.route('https://library.gridkit.us/index.json', route => route.fulfill({ json: { files: [] } }));
+  // Without GridKit's manifest the app labels a case itself, the same whatever a release says.
+  await page.route(engineFile('component-manifest.json'), route => route.fulfill({ status: 404 }));
 });
 
 test('empty cases can be inspected without authoring controls', async ({ page }) => {
