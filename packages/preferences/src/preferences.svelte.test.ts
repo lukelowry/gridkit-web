@@ -68,6 +68,16 @@ it('draws again only what reads the setting changed', () => {
   stop();
 });
 
+it('keeps only what changed, beside what another page kept since', () => {
+  const store = storage(JSON.stringify({ grid: false })), one = createPreferences(fields, store), other = createPreferences(fields, store);
+  one.set({ spacing: 8 });
+  other.set({ plot: { width: 2 } });
+  expect(JSON.parse(store.getItem()!)).toEqual({ grid: false, spacing: 8, plot: { width: 2 } });
+  // Only its own changes are undone.
+  other.reset(['grid', 'spacing', 'plot']);
+  expect(JSON.parse(store.getItem()!)).toEqual({ spacing: 8 });
+});
+
 it('applies a change it cannot keep, and says so until one is kept', () => {
   const store = storage(), preferences = createPreferences(fields, store);
   store.setItem.mockImplementationOnce(() => { throw new Error('full'); });

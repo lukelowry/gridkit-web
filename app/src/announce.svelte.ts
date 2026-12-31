@@ -1,7 +1,7 @@
 import type { Download, Simulation } from 'run';
 import type { StudyInputs } from 'study';
 import { untrack } from 'svelte';
-import type { Notices } from 'ui';
+import { reload, type Notices } from 'ui';
 
 /** Says when a run starts and ends, and shows why one failed. Called in an effect scope. */
 export function announceRuns(simulation: Simulation, notices: Notices, save: (file: Download) => void) {
@@ -17,7 +17,9 @@ export function announceRuns(simulation: Simulation, notices: Notices, save: (fi
     if (!run?.error) return;
     const { error, recording } = run, unopened = !!recording.error, log = run.downloads.find(({ name }) => name === 'log');
     untrack(() => notices.notify(error, { key: 'simulation',
-      ...unopened && { action: { label: 'Retry opening results', run: () => recording.retry() } },
+      ...unopened ? { action: { label: 'Retry opening results', run: () => recording.retry() } }
+        // The site has another GridKit, which only a new page asks for.
+        : run.status.error?.code === 'missing' && { action: reload },
       ...log && { secondary: { label: 'Download log', run: () => save(log) } } }));
     return () => untrack(() => notices.clear('simulation'));
   });

@@ -137,7 +137,7 @@ it('keeps the order of rows sorted by what a run recorded while time moves', asy
   // One whole read is enough to sort by. From there only what is drawn is read.
   expect(tables.reads!.ids).not.toBeNull();
   tables.sort = { key: 'mon.Vm', dir: 'asc' };
-  expect(await cells()).toEqual([['South', ''], ['North', '2']]);
+  expect(await cells()).toEqual([['North', '2'], ['South', '']]);
   tables.toggle('mon.Vm');
   expect(tables.sort).toBeNull();
 });

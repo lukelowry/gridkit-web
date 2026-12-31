@@ -31,7 +31,7 @@
   });
   let outdated = false;
   $effect(() => {
-    if (outdated || !notices.list.length) return;
+    if (outdated || !notices.list.length || notices.list.some(({ action }) => action?.label === reload.label)) return;
     void replaced().then(yes => {
       if (!yes || outdated) return;
       outdated = true;

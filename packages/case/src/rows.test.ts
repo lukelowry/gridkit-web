@@ -13,12 +13,13 @@ it('names the places of the rows a search leaves, in the order of a sort', () =>
   expect(rows[2]).toMatchObject({ collection: 'devices', label: 'line-1' });
 });
 
-it('sorts numbers by value, exactly as they are, and anything else as it reads', () => {
+it('sorts numbers by value, exactly as they are, anything else as it reads, and blanks last either way', () => {
   const [entry] = entriesOf(testDocument(fixture)), values = [0.77673471656, 0.77673471655, 10];
   const rows = values.map((_, index) => ({ ...entry!, id: String(index), label: `line-${index}` }));
   expect([...orderOf(rows, '', 'asc', place => values[place])]).toEqual([1, 0, 2]);
   expect([...orderOf(rows, 'line-2')]).toEqual([2]);
-  expect([...orderOf(rows, '', 'asc', place => ['b10', 'b9', undefined][place])]).toEqual([2, 1, 0]);
+  for (const blank of [undefined, '', NaN]) for (const [dir, order] of [['asc', [2, 1, 0]], ['desc', [1, 2, 0]]] as const)
+    expect([...orderOf(rows, '', dir, place => [blank, 'b10', 'b9'][place])]).toEqual(order);
 });
 
 it('lists the classes, telling apart those of one name', () => {

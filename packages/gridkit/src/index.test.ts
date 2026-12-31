@@ -42,10 +42,10 @@ it('describes GridKit from its image, and compiles it once, at the first run', a
 it('says what an image lacks, and downloads GridKit again after a run that could not', async () => {
   const open = () => openGridKit(address, () => heard().port, new AbortController().signal);
   serving({ 'versions.json': versions });
-  await expect(open()).rejects.toMatchObject({ code: 'unavailable', message: 'GridKit could not load component-manifest.json (404).' });
+  await expect(open()).rejects.toMatchObject({ code: 'missing', message: 'GridKit could not load component-manifest.json (404).' });
   serving({ 'versions.json': {}, 'component-manifest.json': [...testModels] });
   await expect(open()).rejects.toThrow('GridKit\'s versions.json is invalid.');
-  serving({ 'versions.json': versions, 'component-manifest.json': [...testModels] });
+  serving({ 'versions.json': versions, 'component-manifest.json': [...testModels], 'DynamicSimulation.wasm': {} });
   const compile = vi.fn().mockRejectedValue(new TypeError('Failed to fetch')), hear = vi.fn();
   vi.stubGlobal('WebAssembly', { ...WebAssembly, compileStreaming: compile });
   const solver = await open();
@@ -55,4 +55,8 @@ it('says what an image lacks, and downloads GridKit again after a run that could
     expect(hear).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'failed', error: { code: 'unavailable', message: 'GridKit could not start: Failed to fetch' } }));
     expect(compile).toHaveBeenCalledTimes(2 * times);
   }
+  // Another GridKit has taken its place on the site.
+  serving({});
+  solver.start(input, hear);
+  await vi.waitFor(() => expect(hear).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'failed', error: { code: 'missing', message: 'GridKit could not load DynamicSimulation.wasm (404).' } })));
 });

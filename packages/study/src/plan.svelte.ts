@@ -1,5 +1,5 @@
-import { durationOf, intervalOf, monitorClasses, outputIds, type SolverFile, type WantedOutput } from 'formats';
-import { derivedOutputs, recordingFits, type Derived } from 'solver';
+import { monitorClasses, outputIds, type WantedOutput } from 'formats';
+import { derivedOutputs, recordingBytes, recordingFits, type Derived } from 'solver';
 import type { StudyEditor } from './editor.svelte.js';
 
 /** A signal the next run can record. */
@@ -13,14 +13,6 @@ interface MonitorSignal {
   readonly toggle: (() => void) | undefined;
 }
 interface MonitorGroup { readonly scope: string; readonly signals: readonly MonitorSignal[] }
-
-/** The bytes a recording takes: time and each signal of a row, in double precision. Events can add rows. Null where no one can say. */
-export function recordingBytes(file: SolverFile, columns: number) {
-  const duration = durationOf(file), interval = intervalOf(file);
-  if (!duration || !interval) return null;
-  const bytes = (1 + Math.ceil(duration / interval)) * (columns + 1) * Float64Array.BYTES_PER_ELEMENT;
-  return Number.isFinite(bytes) ? bytes : null;
-}
 
 /** What the next run records: what its solver file says, else the defaults beside what the network's mappings read. */
 export class MonitorPlan {

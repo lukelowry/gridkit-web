@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fixture from 'formats/test/small.case.json' with { type: 'json' };
 import { caseCommand, json, packed, openFiles, runCase } from './app.js';
-import { small, completedRun } from './fixtures/completed-run.js';
+import { completedRun, engineFile, small } from './fixtures/completed-run.js';
 
 for (const capability of ['hidePopover', 'any'] as const) {
   test(`startup explains missing ${capability} support`, async ({ page }) => {
@@ -154,6 +154,17 @@ test('welcome loads shared styles and what a case opens into, and defers optiona
   await expect(page.getByRole('combobox', { name: 'Theme', exact: true })).toBeVisible();
   expect(requests.filter(path => path.endsWith('.css'))).toEqual(stylesAtStartup);
   expect(requests.some(path => /\/PreferencesDialog-[\w-]+\.js$/.test(path))).toBe(true);
+});
+
+test('a run whose GridKit was replaced since the page opened offers the page that has the new one', async ({ page }) => {
+  await completedRun(page);
+  await page.goto('/');
+  await openFiles(page, json('example.case.msgpack', small));
+  // Redeploy: the engine alone has another address.
+  await page.route(engineFile('DynamicSimulation.wasm'), route => route.fulfill({ status: 404 }));
+  await runCase(page);
+  await expect(page.getByRole('alert')).toContainText('GridKit could not load DynamicSimulation.wasm (404).');
+  await expect(page.getByRole('alert').getByRole('button', { name: 'Reload page', exact: true })).toBeVisible();
 });
 
 test('a page whose files were replaced since it opened says so, and offers the page that has them', async ({ page }) => {

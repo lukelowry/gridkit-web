@@ -1,4 +1,4 @@
-import { outputIds } from 'formats';
+import { durationOf, intervalOf, outputIds, type SolverFile } from 'formats';
 import { derivedOutputs } from './derived.js';
 import type { RecordedFields } from './engine.js';
 
@@ -32,3 +32,10 @@ export const anglesOf = (blocks: readonly Block[]) => blocks.find(block => block
 const maxRowBytes = 16 << 20;
 /** Whether a row of time and `columns` values is one a run can record. */
 export const recordingFits = (columns: number) => 8 * (columns + 1) <= maxRowBytes;
+/** The bytes a recording takes: time and each signal of a row, in double precision. Events can add rows. Null where no one can say. */
+export function recordingBytes(file: SolverFile, columns: number) {
+  const duration = durationOf(file), interval = intervalOf(file);
+  if (!duration || !interval) return null;
+  const bytes = (1 + Math.ceil(duration / interval)) * (columns + 1) * Float64Array.BYTES_PER_ELEMENT;
+  return Number.isFinite(bytes) ? bytes : null;
+}

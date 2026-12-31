@@ -1,5 +1,6 @@
 import 'ui/styles.css';
 import './zod.js';
+import { clearStorage } from 'solver';
 import { mount, tick } from 'svelte';
 import { page } from './page.js';
 import { services } from './services.js';
@@ -25,6 +26,7 @@ if (canMount) {
   const recover = () => workspace.recover();
   for (const event of ['online', 'focus']) window.addEventListener(event, recover);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') recover(); });
+  void clearStorage();
   void tick().then(() => startup.remove());
 } else {
   document.getElementById('startup-status')!.textContent = 'Update your browser to open GridKit.';

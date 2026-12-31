@@ -126,7 +126,7 @@ function caseWorker() {
       let own = entries.get(group);
       if (!own) entries.set(group, own = entriesOf(document, target));
       const read = !sort || values ? undefined : cellReaders(document, state)(sort.key);
-      const order = orderOf(own, query, sort?.dir, values ? place => Number.isNaN(values[place]) ? undefined : values[place] : read && (place => read(places.at(place))));
+      const order = orderOf(own, query, sort?.dir, values ? place => values[place] : read && (place => read(places.at(place))));
       return transfer(order, [order.buffer]);
     },
   };

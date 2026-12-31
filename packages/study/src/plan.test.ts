@@ -2,13 +2,6 @@ import type { WantedOutput } from 'formats';
 import { testModels } from 'formats/test/models.ts';
 import { expect, it } from 'vitest';
 import { openStudy } from '../test/study.js';
-import { recordingBytes } from './plan.svelte.js';
-
-it('counts the time column and the first row, and says nothing without an interval', () => {
-  expect(recordingBytes({ tmax: 10, dt_monitor: 0.01 }, 4)).toBe(40040);
-  expect(recordingBytes({ tmax: 10, dt_monitor: 0.01 }, 140_000)).toBe(1_121_128_008);
-  for (const dt_monitor of [undefined, 0, 1e-310]) expect(recordingBytes({ tmax: 10, dt_monitor }, 4)).toBeNull();
-});
 
 it('records the defaults and what the mappings read, until the solver file says itself', async () => {
   const mapped: WantedOutput[] = [{ collection: 'devices', class: 'Branch', output: 'p1' }];

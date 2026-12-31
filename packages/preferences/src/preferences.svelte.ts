@@ -95,17 +95,20 @@ function preferencesOf<F extends Fields>(fields: F, site: () => Partial<Values<F
  */
 export function createPreferences<F extends Fields>(fields: F, storage: Pick<Storage, 'getItem' | 'setItem'>,
   site: () => Partial<Values<F>> = () => ({})): Preferences<F> {
-  const own = Object.fromEntries(Object.entries(stored(storage)).flatMap(([key, value]) => {
-    const read = Object.hasOwn(fields, key) ? fields[key]!.schema.safeParse(value) : undefined;
-    return read?.success ? [[key, read.data]] : [];
-  })) as Partial<Values<F>>;
-  let saved = JSON.stringify(own);
+  const read = (): Record<string, unknown> => Object.fromEntries(Object.entries(stored(storage)).flatMap(([key, value]) => {
+    const parsed = Object.hasOwn(fields, key) ? fields[key]!.schema.safeParse(value) : undefined;
+    return parsed?.success ? [[key, parsed.data]] : [];
+  }));
+  let saved = read() as Partial<Values<F>>;
   return preferencesOf(fields, site, {
-    own,
+    own: saved,
     keep(own) {
-      const text = JSON.stringify(own);
-      if (text === saved) return '';
-      try { storage.setItem(storageKey, text); saved = text; return ''; }
+      const changed = Object.keys(fields).filter(key => !same(own[key], saved[key]));
+      if (!changed.length) return '';
+      // Another page may have kept other choices since, so only those changed here are written over what is there.
+      const kept = read();
+      for (const key of changed) if (Object.hasOwn(own, key)) kept[key] = own[key]; else delete kept[key];
+      try { storage.setItem(storageKey, JSON.stringify(kept)); saved = own; return ''; }
       catch { return 'Settings applied but could not be saved.'; }
     },
   });

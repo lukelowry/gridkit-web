@@ -2,6 +2,7 @@ import type { SolverFile } from 'formats';
 import { expose, transfer, type Port } from 'rpc';
 import { Columns, type RunContext } from './columns.js';
 import { failureOf, SolverError, type Engine, type EngineEvent, type Failure, type Files, type RecordedFields } from './engine.js';
+import { columnCount, recordingBytes } from './fields.js';
 import { extentOf, valuesAt, type ExtentQuery, type RowOf } from './measure.js';
 import { timeRange, type TimeRange } from './rows.js';
 import { openStorage, type Storage } from './storage.js';
@@ -33,12 +34,13 @@ function answers<Setup>(say: (event: RunEvent) => void, engineOf: (setup: Setup)
     columns?.end();
     say({ kind: 'end', state, ...error && { error } });
   }
-  function hear(event: EngineEvent, kept: Storage, rows: Awaited<ReturnType<Storage['numbers']>>, context: RunContext) {
+  function hear(event: EngineEvent, kept: Storage, rows: Awaited<ReturnType<Storage['numbers']>>, input: RunInput) {
     if (ended) return;
     try {
       if (event.kind === 'log') log.push(event.text + '\n');
       else if (event.kind === 'fields') {
-        columns = new Columns(event.fields, rows, context, () => kept.numbers());
+        columns = new Columns(event.fields, rows, input, () => kept.numbers());
+        rows.reserve(recordingBytes(input.solver, columnCount(event.fields)) ?? 0);
         fields = event.fields;
         say(event);
       } else if (event.kind === 'rows') {
@@ -57,9 +59,9 @@ function answers<Setup>(say: (event: RunEvent) => void, engineOf: (setup: Setup)
   }
 
   return {
-    async start(setup: Setup, { solver, files, baseHz, events }: RunInput) {
+    async start(setup: Setup, input: RunInput) {
       const kept = await (storage ??= open()), rows = await kept.numbers();
-      if (!ended) engine = engineOf(setup).run(solver, files, event => hear(event, kept, rows, { baseHz, events }));
+      if (!ended) engine = engineOf(setup).run(input.solver, input.files, event => hear(event, kept, rows, input));
       // An engine can end as it starts.
       if (ended) engine?.stop();
     },

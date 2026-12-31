@@ -57,7 +57,7 @@ it('reads each state opened, and sorts by the last', async () => {
   expect([first, second].map(state => state.element(north!.ref))).toEqual([{ Vr: 1 }, { Vr: 2 }]);
   const sort = { key: 'state.Vr', dir: 'asc' } as const;
   await expect(listed(opened.table({ target: buses, state: first }), [], sort)).rejects.toMatchObject({ name: 'AbortError' });
-  expect(await listed(opened.table({ target: buses, state: second }), ['state.Vr'], sort)).toEqual([['2', ''], ['1', '2']]);
+  expect(await listed(opened.table({ target: buses, state: second }), ['state.Vr'], sort)).toEqual([['1', '2'], ['2', '']]);
 });
 
 it('lists a state and reads its columns, extents and examples without decoding the case', async () => {
