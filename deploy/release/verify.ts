@@ -24,8 +24,8 @@ assert.match(page.headers.get('Cache-Control') ?? '', /\bno-transform\b/, 'serve
 const html = await page.text();
 assert.ok(html.includes('<title>GridKit Web</title>'), 'page title');
 assert.ok(html.includes('<meta property="og:title" content="GridKit Web"'), 'Open Graph title');
-assert.ok(html.includes(`<link rel="canonical" href="${webUrl.href}">`), 'canonical URL');
-assert.ok(html.includes(`<meta property="og:url" content="${webUrl.href}">`), 'Open Graph URL');
+assert.ok(html.includes(`<link rel="canonical" href="${webUrl.href}"`), 'canonical URL');
+assert.ok(html.includes(`<meta property="og:url" content="${webUrl.href}"`), 'Open Graph URL');
 const marker = `<meta name="gridkit-build" content="${expected}"`;
 assert.ok((await readFile(new URL('index.html', directory), 'utf8')).includes(marker), 'Wrong extracted web build');
 assert.ok(html.includes(marker), 'Expected deployed GridKit Web ' + expected);

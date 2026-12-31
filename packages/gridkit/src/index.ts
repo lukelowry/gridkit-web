@@ -29,5 +29,5 @@ export async function openGridKit(worker: () => Worker | MessagePort, signal: Ab
       throw cause instanceof SolverError ? cause : new SolverError('unavailable', `GridKit could not start: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
   };
-  return workerSolver({ versions: { ...parts, GridKit: version }, models: new Models(models.data, version), worker, setup });
+  return workerSolver({ versions: { ...parts, GridKit: version }, models: new Models(models.data), worker, setup });
 }

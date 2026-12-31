@@ -4,9 +4,8 @@ import { errorMessage } from 'ui';
 const firstRetry = 2_000, lastRetry = 30_000;
 
 /**
- * A service the page may find beside it, which `open` connects to, answering null where there is none. A failure is tried again,
- * waiting longer each time, since a service often starts after the page; `recover` asks at once. An `unsupported` failure is asked
- * again only by `connect`.
+ * What the page loads as it opens, which `open` reads, answering null where the site has none. A failure is tried again, waiting
+ * longer each time; `recover` asks at once. An `unsupported` failure is asked again only by `connect`.
  */
 export class Connection<T> {
   value = $state.raw<T | null>(null);

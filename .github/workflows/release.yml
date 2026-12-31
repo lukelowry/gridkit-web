@@ -36,9 +36,9 @@ jobs:
           checked="$RUNNER_TEMP/checked"
           gh run download "$run" --pattern 'release-*' --dir "$checked"
           web="$checked/release-web"
-          mkdir -p app/dist/static "$RUNNER_TEMP/public"
-          unzip -q "$web/gridkit-web.zip" -d app/dist/static
-          node deploy/release/manifest.ts "$web" app/dist/static "$GITHUB_SHA" | diff -u "$web/release.json" -
+          mkdir -p app/dist "$RUNNER_TEMP/public"
+          unzip -q "$web/gridkit-web.zip" -d app/dist
+          node deploy/release/manifest.ts "$web" app/dist "$GITHUB_SHA" | diff -u "$web/release.json" -
 
           cd "$RUNNER_TEMP/public"
           cp "$web/release.json" .
@@ -48,7 +48,7 @@ jobs:
       - name: Promote the web app
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: bash deploy/cloudflare/promote.sh "$RUNNER_TEMP/checked/release-web" app/dist/static
+        run: bash deploy/cloudflare/promote.sh "$RUNNER_TEMP/checked/release-web" app/dist
       - name: Publish GridKit Web
         run: gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/public/"* --verify-tag --generate-notes
         env: { GH_TOKEN: '${{ github.token }}' }

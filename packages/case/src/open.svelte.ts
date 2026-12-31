@@ -58,7 +58,7 @@ export class OpenCase {
     this.refreshing = true;
     this.modelsIssue = '';
     try {
-      while (!this.#document.models.equals(this.#models)) {
+      while (this.#document.models !== this.#models) {
         const next = this.#models, state = await this.worker.api.setModels([...next]);
         this.#document = this.#document.withModels(next);
         if (state && state.id === this.#state?.id) this.#state = state;

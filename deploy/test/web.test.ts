@@ -5,7 +5,7 @@ import { headers } from '../../app/build/headers.ts';
 import { contentTypes } from '../content-types.ts';
 
 /** The running container, as its Caddyfile serves the UI and GridKit: `pnpm smoke`. */
-const page = new URL('/', process.env.GRIDKIT_SMOKE_ORIGIN);
+const page = new URL('http://127.0.0.1:8080/');
 /** The status `path` answers with to a browser that reached this machine under the name `host`. */
 const under = (host: string, path: string) => new Promise<number>((resolve, reject) => {
   request(new URL(path, page), { headers: { Host: host } }, answer => { answer.resume(); resolve(answer.statusCode!); })
@@ -38,9 +38,9 @@ describe('the container', () => {
     expect((await fetch(new URL('licenses/SuiteSparse/LICENSE.txt', page))).status).toBe(200);
   });
 
-  it('serves the assets the UI names, GridKit among them', async () => {
+  it('serves the assets the UI names, the map and GridKit among them', async () => {
     const found = await assets(), names = [...found.keys()];
-    for (const file of [/^DynamicSimulation-.+\.mjs$/, /^DynamicSimulation-.+\.wasm$/, /^component-manifest-.+\.json$/])
+    for (const file of [/^natural-earth-50m-.+\.pmtiles$/, /^DynamicSimulation-.+\.mjs$/, /^DynamicSimulation-.+\.wasm$/, /^component-manifest-.+\.json$/])
       expect(names.filter(name => file.test(name)), String(file)).toHaveLength(1);
     for (const [name, answer] of found) {
       expect(answer.status, name).toBe(200);

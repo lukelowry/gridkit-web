@@ -6,7 +6,6 @@
 !app
 !packages
 !deploy/docker/Caddyfile
-app/build/static.ts
 app/playwright.config.ts
 **/test
 **/*.test.ts

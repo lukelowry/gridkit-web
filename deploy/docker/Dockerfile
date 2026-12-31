@@ -14,7 +14,7 @@ RUN pnpm -F app build && node app/build/container.ts
 FROM caddy:2.11.9-alpine
 COPY deploy/docker/Caddyfile /etc/caddy/
 COPY --from=app /build/app/build/headers.caddy /etc/caddy/
-COPY --from=app /build/app/dist/web/ /srv/
+COPY --from=app /build/app/dist/ /srv/
 ENV XDG_DATA_HOME=/tmp/caddy/data XDG_CONFIG_HOME=/tmp/caddy/config
 USER 10001:10001
 RUN --network=none caddy validate --config /etc/caddy/Caddyfile
