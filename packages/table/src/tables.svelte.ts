@@ -9,7 +9,7 @@ import type { tableFields, TableChoice, TableChoices } from './fields.js';
 const unchosen: TableChoice = { order: [], visible: {}, widths: {}, sort: null };
 
 /**
- * The table of an open case: the columns, sort and rows of the class its views list. Model shows what the case gives each
+ * The table of an open case: the columns, sort and rows of the class its views list. Parameters shows what the case gives each
  * element, State what `state` gives it and what a run recorded of it, `values`.
  */
 export class Tables {
@@ -42,7 +42,7 @@ export class Tables {
   /** Every column its user can show, move or hide, in order. */
   readonly columns = $derived.by((): readonly Column[] => {
     const { document } = this.opened, { table, target } = this.views, { order, visible } = this.#choice;
-    const own = !target ? [] : table === 'model' ? caseColumns(document, target)
+    const own = !target ? [] : table === 'parameters' ? caseColumns(document, target)
       : stateColumns(document, target, this.state()?.fields(target) ?? [], this.#recorded ?? []);
     return ordered(!target || this.#class?.named ? [nameColumn, ...own] : own, order, ({ key }) => key)
       .map(column => ({ ...column, visible: visible[column.key] ?? column.visible }));

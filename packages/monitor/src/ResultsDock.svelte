@@ -3,7 +3,7 @@
   import type { ElementRef } from 'formats';
   import { speeds } from 'run';
   import type { TimeRange } from 'solver';
-  import { tick, untrack, type ComponentProps } from 'svelte';
+  import { tick, untrack, type ComponentProps, type Snippet } from 'svelte';
   import { mark, type Command, type MenuItem } from 'ui';
   import DockPanel from 'ui/DockPanel.svelte';
   import IconButton from 'ui/IconButton.svelte';
@@ -14,9 +14,11 @@
   import { signalMenu, traceTitle } from './trace.js';
   import YAxis from './YAxis.svelte';
 
-  let { monitor, origin, downloads, ondiscard, collapsed = $bindable(false), controls = $bindable(0), side, movable, onmove, onclose, ...pointed }: {
+  let { monitor, runner, origin, downloads, ondiscard, collapsed = $bindable(false), controls = $bindable(0), side, movable, onmove, onclose, ...pointed }: {
     /** One with a run to show. */
     monitor: Monitor;
+    /** What stops the run, while it can be. */
+    runner?: Snippet | undefined;
     /** What the results came from, where a run now would start elsewhere; '' otherwise. */
     origin: string;
     /** What of the run can be saved. */
@@ -131,6 +133,7 @@
     </div>
     {#if origin}<span class="earlier" title={origin}>Earlier simulation</span>{/if}
     <output class="time" aria-label="Current simulation time" aria-live="off">{seconds(time)} <span class="duration">/ {seconds(run.timeline[1])}</span> <span>s</span></output>
+    {@render runner?.()}
   </div>
   <!-- Controls stay visible while the plot uses the remaining height. -->
   <div class="results-body" {@attach mark('results:plot', run.busy ? 'results:running' : undefined)}>
@@ -169,6 +172,7 @@
 <style>
   .plot-bar { display: flex; flex: none; align-items: center; gap: var(--spacing-sm);
     padding: var(--spacing-xs) var(--spacing-md) var(--spacing-2xs) var(--spacing-xs); }
+  .plot-bar:has(> :global(button)) { padding-inline-end: var(--spacing-xs); }
   .plot-signal { flex: 1; min-width: 0; max-width: 16rem; margin-inline-end: auto; }
   .earlier { flex: none; font: var(--type-caption); color: var(--color-primary-text); white-space: nowrap; }
 

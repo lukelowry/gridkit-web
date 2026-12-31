@@ -10,7 +10,7 @@ async function openCase(page: Page, value: { readonly header: { readonly case_na
   await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false');
   await showCaseInfo(page);
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(value.header.case_name);
-  await navigate(page, 'Model');
+  await navigate(page, 'Parameters');
 }
 
 async function showCaseInfo(page: Page) {
@@ -20,7 +20,7 @@ async function showCaseInfo(page: Page) {
 }
 
 async function selectClass(page: Page, key: string) {
-  await page.getByRole('button', { name: 'Filter by class', exact: true }).click();
+  await page.getByRole('button', { name: /^Filter by class: / }).click();
   const name = key ? JSON.parse(key)[1] as string : 'All classes';
   await page.getByRole('dialog', { name: 'Filter by class', exact: true }).getByRole('button', { name, exact: true }).click();
 }
@@ -30,10 +30,10 @@ async function navigate(page: Page, section: string) {
   const close = page.getByRole('button', { name: 'Close case information', exact: true });
   if (await close.isVisible()) await close.click();
   if (['Buses', 'Devices', 'Signals'].includes(section)) {
-    await showTable(page, 'Model');
+    await showTable(page, 'Parameters');
     const key = section === 'Buses' ? JSON.stringify(['buses', 'Bus']) : section === 'Signals' ? JSON.stringify(['signals', 'Signal']) : '';
     await selectClass(page, key);
-  } else await showTable(page, section as 'Model' | 'State');
+  } else await showTable(page, section as 'Parameters' | 'State');
 }
 
 async function downloadCase(page: Page, unfinished = false) {
@@ -81,7 +81,7 @@ test('table defaults to Bus with its controls above it and read-only element pro
   await page.goto('./');
   await openCase(page);
   const panel = page.getByRole('region', { name: 'Model', exact: true });
-  await expect(panel.getByRole('button', { name: 'Filter by class', exact: true })).toHaveAccessibleDescription('Bus');
+  await expect(panel.getByRole('button', { name: 'Filter by class: Bus', exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Columns', exact: true })).toBeVisible();
   const search = panel.getByRole('searchbox', { name: 'Search elements' });
   await search.fill('North');
@@ -179,7 +179,7 @@ test('column widths preview, cancel and persist independently of sorting and sel
   await navigate(page, 'State');
   await expect(selected).toContainText('North');
   await expect(handle).toHaveAttribute('aria-valuenow', String(width));
-  await navigate(page, 'Model');
+  await navigate(page, 'Parameters');
   await expect(header).toHaveCSS('width', '283px');
   await page.getByRole('button', { name: 'Columns', exact: true }).click();
   const columns = page.getByRole('dialog', { name: 'Columns', exact: true });
@@ -440,7 +440,7 @@ test('renderer selection and table selection', async ({ page }) => {
   await expect(buses).toBeHidden();
   await expect(page.getByRole('button', { name: 'Add new mapping, Bus' })).toBeFocused();
   await closeMappings(page);
-  await navigate(page, 'Model');
+  await navigate(page, 'Parameters');
   await page.getByRole('searchbox', { name: 'Search elements' }).fill('North');
   await page.getByRole('gridcell', { name: 'North', exact: true }).dblclick();
   await expect(page.getByLabel('Element name')).toHaveValue('North');
@@ -646,7 +646,7 @@ test('a stalled graphics download reports a failure and can be retried', async (
     expect(await header.boundingBox()).toEqual(bounds);
     await page.getByRole('button', { name: 'Try rendering again', exact: true }).click();
     await expect(page.getByRole('progressbar', { name: 'Loading network' })).toBeVisible();
-    await navigate(page, 'Model');
+    await navigate(page, 'Parameters');
     await expect(page.getByRole('grid', { name: 'Bus', exact: true })).toBeVisible();
   } finally { release(); }
 });
@@ -664,7 +664,7 @@ test('a phone-width layout keeps every control in view without sideways scrollin
   const view = (await page.getByRole('main').boundingBox())!;
   expect([view.x, view.width, view.y + view.height]).toEqual([0, 390, 844]);
   await expect(page.locator('.app-header').getByRole('button', { name: 'Download case', exact: true })).toHaveCount(0);
-  for (const name of ['Run simulation', 'Dock']) await expect(page.locator('.app-header').getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.app-header').getByRole('button', { name: 'Dock', exact: true })).toBeInViewport({ ratio: 1 });
   await showCaseInfo(page);
   await expect(page.getByRole('button', { name: 'Download case', exact: true })).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Discard case', exact: true })).toHaveCount(0);
@@ -692,7 +692,7 @@ test('a phone-width layout keeps every control in view without sideways scrollin
   await caseCommand(page, 'Tutorials');
   await page.getByRole('dialog', { name: 'Tutorials', exact: true }).getByRole('button', { name: 'Close tutorials', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
-  await navigate(page, 'Model');
+  await navigate(page, 'Parameters');
   await page.getByRole('gridcell', { name: 'North', exact: true }).dblclick();
   await expect(page.getByRole('dialog', { name: 'Bus 1' })).toBeVisible();
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true })).toBeInViewport();
@@ -733,7 +733,7 @@ test('context menus select what they open over and run its commands', async ({ p
   const grid = page.getByRole('grid', { name: 'Bus', exact: true }), north = grid.getByRole('gridcell', { name: 'North', exact: true });
   await north.click({ button: 'right' });
   await expect(menu).toHaveAccessibleName('Bus 1');
-  await expect(labels).toHaveText(['Simulate fault', 'More…', 'Show in State', 'Properties']);
+  await expect(labels).toHaveText(['Simulate fault', 'More…', 'Show state', 'Properties']);
   await expect(menu.getByRole('menuitem', { name: 'Simulate fault', exact: true })).toBeFocused();
   await expect(menu.getByRole('menuitem', { name: 'Delete', exact: true })).toHaveCount(0);
   await page.keyboard.press('ArrowUp');
@@ -761,8 +761,8 @@ test('context menus select what they open over and run its commands', async ({ p
     await network.click({ button: 'right', position: { x: box.width / 2 + 63, y: box.height / 2 - 77 } });
     await expect(menu).toHaveAccessibleName('Branch line-1', { timeout: 1000 });
   }).toPass({ timeout: 15000 });
-  await expect(labels).toHaveText(['Simulate line opening', 'More…', 'Show in Model', 'Show in State', 'Properties']);
-  await menu.getByRole('menuitem', { name: 'Show in Model' }).click();
+  await expect(labels).toHaveText(['Simulate line opening', 'More…', 'Show parameters', 'Show state', 'Properties']);
+  await menu.getByRole('menuitem', { name: 'Show parameters' }).click();
   await expect(branchGrid).toBeFocused();
   await expect(branchGrid.getByRole('row', { selected: true })).toContainText('line-1');
   await expect(search).toHaveValue('');

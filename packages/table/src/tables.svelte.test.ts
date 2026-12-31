@@ -40,7 +40,7 @@ it('shows what the case gives a class, by name where any has one, and every clas
   expect([tables.label, keys(), tables.columns.map(({ key }) => key)]).toEqual(['All classes', ['class', 'name'], ['name']]);
 });
 
-it('offers every output of a class in State, and shows those a run recorded in its order', async () => {
+it('offers every output of a class in State, and shows those a run recorded first, in its order', async () => {
   const { views, tables, keys, cells, read, record } = await shown();
   views.table = 'state';
   expect(keys()).toEqual(['name']);
@@ -49,16 +49,16 @@ it('offers every output of a class in State, and shows those a run recorded in i
   expect(tables.columns.filter(({ visible }) => !visible).map(({ label, group }) => [label, group]))
     .toEqual(expect.arrayContaining([['Vm', 'Monitor'], ['Bus frequency', 'Derived']]));
   record(['Vm', 'busFrequency', 'Va'], 0.98, 60, -4);
-  expect(keys()).toEqual(['name', 'state.Vr', 'state.Vi', 'mon.Vm', 'mon.Va']);
+  expect(keys()).toEqual(['name', 'mon.Vm', 'mon.Va', 'state.Vr', 'state.Vi']);
   tables.toggle('derived.busFrequency');
-  expect(tables.visible.map(({ key, menu }) => [key, !!menu]).slice(3)).toEqual([['mon.Vm', false], ['derived.busFrequency', true], ['mon.Va', false]]);
-  expect(await cells()).toEqual([['North', '1.02', '-0.01', '0.98', '60', '-4'], ['South', '', '', '', '', '']]);
+  expect(tables.visible.map(({ key, menu }) => [key, !!menu]).slice(1, 4)).toEqual([['mon.Vm', false], ['derived.busFrequency', true], ['mon.Va', false]]);
+  expect(await cells()).toEqual([['North', '0.98', '60', '-4', '1.02', '-0.01'], ['South', '', '', '', '', '']]);
   // What was recorded is of buses alone.
   views.tableClass = targetKey(branch);
   expect(keys()).toEqual(['state.tap', 'state.phase', 'state.in_service']);
 });
 
-it('keeps the choices of each class: of Model in the browser, of State with the case', async () => {
+it('keeps the choices of each class: of Parameters in the browser, of State with the case', async () => {
   const { views, tables, keys, storage, preferences, read } = await shown();
   views.tableClass = targetKey(branch);
   tables.move('params.X', 'ports.bus1', false);
@@ -82,7 +82,7 @@ it('keeps the choices of each class: of Model in the browser, of State with the 
   await read({ buses: { 1: { Vr: 1.02 } } });
   tables.toggle('state.Vr');
   expect(keys()).toEqual(['name', 'state.Vi']);
-  views.table = 'model';
+  views.table = 'parameters';
   expect(keys()).toEqual(['name', 'params.kv']);
   expect(preferences.value.tables).not.toHaveProperty([targetKey(bus)]);
 });

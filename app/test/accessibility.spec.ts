@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 import { small, completedRun } from './fixtures/completed-run.js';
-import { caseCommand, json, openFiles, closeMappings, editMapping, mappingPicker, openCurve, openDock, showSection, showTable } from './app.js';
+import { caseCommand, json, openFiles, closeMappings, editMapping, mappingPicker, openCurve, openDock, showSection, showTable, runCase } from './app.js';
 
 async function accessible(page: Page, surface: string) {
   const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
@@ -36,9 +36,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await accessible(page, 'Network');
     await showTable(page, 'State');
     await accessible(page, 'State');
-    await showTable(page, 'Model');
-    await accessible(page, 'Model');
-    await page.getByRole('button', { name: 'Filter by class', exact: true }).click();
+    await showTable(page, 'Parameters');
+    await accessible(page, 'Parameters');
+    await page.getByRole('button', { name: /^Filter by class: / }).click();
     await accessible(page, 'Class picker');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Columns', exact: true }).click();
@@ -115,8 +115,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await monitors.getByText('Bus', { exact: true }).click();
     await expect(monitors.getByRole('button', { name: /^Vm\b/ })).toBeVisible();
     await accessible(page, 'Config recording controls');
-    await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeEnabled();
+    await runCase(page);
+    await expect(page.getByRole('button', { name: 'Stop simulation', exact: true })).toHaveCount(0);
     const results = page.getByRole('region', { name: 'Results', exact: true });
     await expect(results.locator('canvas')).toHaveAttribute('aria-busy', 'false');
     await accessible(page, 'Results');
@@ -158,8 +158,8 @@ test('the network and the plot say each step the keyboard takes', async ({ page 
   await completedRun(page);
   await page.goto('/');
   await openFiles(page, json('example.case.msgpack', small));
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeEnabled();
+  await runCase(page);
+  await expect(page.getByRole('button', { name: 'Stop simulation', exact: true })).toHaveCount(0);
   const results = page.getByRole('region', { name: 'Results', exact: true }), plot = results.locator('canvas');
   await expect(plot).toHaveAttribute('aria-busy', 'false');
   const network = page.getByLabel('Network view', { exact: true });

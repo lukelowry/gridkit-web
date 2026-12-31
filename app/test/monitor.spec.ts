@@ -1,7 +1,7 @@
 import config from '../public/config.json' with { type: 'json' };
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { small, completedRun, runs } from './fixtures/completed-run.js';
-import { addCurvePoint, closeDialog, editMapping, json, mappingMenu, openCurve, openDock, openFiles, smoothCurve } from './app.js';
+import { addCurvePoint, closeDialog, editMapping, json, mappingMenu, openCurve, openDock, openFiles, smoothCurve, runCase } from './app.js';
 import type { MonitorSettings } from 'monitor';
 
 async function mapMonitor(page: Page, property: 'X' | 'Color', signal: string) {
@@ -28,7 +28,7 @@ async function startRun(page: Page, edge = false, plot: MonitorSettings = {}) {
   if (edge) files.push(json('monitor.solver.json', { tmax: 1, dt_monitor: 0.01, events: [], system_model_file: 'monitor.case.msgpack',
     monitors: { Bus: { '*': ['Va', 'Vm'] }, Branch: { '*': ['p1'] } } }));
   await openFiles(page, ...files);
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   const panel = page.getByRole('region', { name: 'Results', exact: true });
   await expect(panel).toBeVisible();
   return panel;

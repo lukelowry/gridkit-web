@@ -11,7 +11,7 @@ export interface SolverField {
   readonly key: string;
   readonly label: string;
   readonly unit: string;
-  readonly group: 'Results' | 'Integration';
+  readonly group: 'Run' | 'Results' | 'Integration';
   readonly min?: number;
   readonly max?: number;
   /** The value must be above `min`, not at it. */
@@ -20,7 +20,7 @@ export interface SolverField {
 }
 
 export const solverFields: readonly SolverField[] = [
-  { key: 'tmax', label: 'Duration', unit: 's', group: 'Results', min: 0, above: true, step: 'any' },
+  { key: 'tmax', label: 'Duration', unit: 's', group: 'Run', min: 0, above: true, step: 'any' },
   { key: 'dt_monitor', label: 'Output interval', unit: 's', group: 'Results', min: 0, above: true, step: 'any' },
   { key: 'rel_tol', label: 'Relative tolerance', unit: '', group: 'Integration', min: 0, above: true, step: 'any' },
   { key: 'abs_tol', label: 'Absolute tolerance', unit: '', group: 'Integration', min: 0, above: true, step: 'any' },

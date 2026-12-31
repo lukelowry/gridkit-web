@@ -30,11 +30,12 @@ export const caseColumns = (document: CaseDocument, target: ElementTarget) =>
 const reading = ({ kind }: FieldInfo) => kind === 'number' ? 112 : columnWidth.min;
 
 /**
- * What a state gives each element of a class, then every output a run can record of it, those `recorded` first and on screen. A
- * calculated one waits to be asked for.
+ * What a run `recorded` of each element of a class, on screen but for what is calculated of it, then what a state gives it, then
+ * every other output a run can record.
  */
 export function stateColumns(document: CaseDocument, target: ElementTarget, state: readonly FieldInfo[], recorded: readonly string[]) {
-  const outputs = signalsOf(document)(target).filter(({ id }) => sampledName(id) !== null);
-  return [...state.map(field => columnOf(field, true, reading(field))), ...ordered(outputs, recorded, ({ id }) => signalName(id))
-    .map(field => columnOf(field, signalSource(field.id) === 'Monitor' && recorded.includes(signalName(field.id)), reading(field)))];
+  const outputs = ordered(signalsOf(document)(target).filter(({ id }) => sampledName(id) !== null), recorded, ({ id }) => signalName(id))
+    .map(field => columnOf(field, signalSource(field.id) === 'Monitor' && recorded.includes(signalName(field.id)), reading(field)));
+  const ran = outputs.filter(({ key }) => recorded.includes(signalName(key)));
+  return [...ran, ...state.map(field => columnOf(field, true, reading(field))), ...outputs.slice(ran.length)];
 }

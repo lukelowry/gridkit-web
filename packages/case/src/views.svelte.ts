@@ -1,14 +1,14 @@
-import { targetKey, targetOf, type ElementRecord, type ElementRef, type ElementTarget } from 'formats';
+import { targetKey, targetOf, type ElementRef, type ElementTarget } from 'formats';
 import { labelOf, sameReference } from './entries.js';
 import type { OpenCase } from './open.svelte.js';
 import { tableQuery } from './rows.js';
 
-/** The tables of a case. Model lists what the case gives each element. State lists what its state gives it, and what a run records of it. */
-export type TableName = 'model' | 'state';
+/** The tables of a case. Parameters lists what the case gives each element. State lists what its state gives it, and what a run records of it. */
+export type TableName = 'parameters' | 'state';
 
 /** What the views of an open case share: the table listed, and the element selected or under the pointer. Each case has its own. */
 export class Views {
-  table = $state<TableName>('model');
+  table = $state<TableName>('parameters');
   /** The class both tables list, by its key; '' lists every class. */
   tableClass = $state('');
   query = $state('');
@@ -26,8 +26,8 @@ export class Views {
   #row(ref: ElementRef | null) { return ref ? this.opened.document.get(ref) : undefined; }
   /** The selected element, as people find it. */
   readonly entry = $derived.by(() => { const row = this.#row(this.selected); return row && labelOf(row); });
-  /** The tables that list `row`. */
-  listing(row: ElementRecord): readonly TableName[] { return row.ref.collection === 'signals' ? ['model'] : ['model', 'state']; }
+  /** The tables that list elements of `collection`. */
+  listing({ collection }: Pick<ElementTarget, 'collection'>): readonly TableName[] { return collection === 'signals' ? ['parameters'] : ['parameters', 'state']; }
 
   /** Selects an element, or nothing. Tables that list one class turn to the element's. */
   select = (ref: ElementRef | null) => {
@@ -35,12 +35,13 @@ export class Views {
     this.selected = row?.ref ?? null;
     if (row && this.tableClass) this.tableClass = targetKey(targetOf(row));
   };
-  /** Selects an element and lists it in `table`, past a search that hides it. Both tables share their class and search. */
+  /** Selects an element and lists it with its class in `table`, past a search that hides it. Both tables share their class and search. */
   reveal = (table: TableName, ref: ElementRef) => {
     const row = this.#row(ref);
     if (!row) return;
     if (this.query && !tableQuery(this.query)(labelOf(row))) this.query = '';
     this.select(ref);
+    this.tableClass = targetKey(targetOf(row));
     this.table = table;
   };
 

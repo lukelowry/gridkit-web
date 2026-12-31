@@ -31,7 +31,6 @@
   import type { Tutorials } from '../tutorials/tutorials.svelte.js';
   import type { Workspace } from '../workspace.svelte.js';
   import Dock from './Dock.svelte';
-  import RunButton from './RunButton.svelte';
   import { shortcutKey } from './shortcuts.js';
 
   let { workspace, session, tutorials }: { workspace: Workspace; session: CaseSession; tutorials: Tutorials } = $props();
@@ -95,7 +94,6 @@
     </Menu>
   </div>
   <div class="header-actions">
-    <RunButton busy={simulation.busy} blocker={session.blocker()} onrun={() => session.run()} onstop={() => { void simulation.run?.stop(); }} />
     {#if dock}<IconButton label="Dock" icon="sliders" aria-pressed={dock.showing()} onclick={dock.toggle} {@attach mark('dock')} />{/if}
   </div>
 {/snippet}

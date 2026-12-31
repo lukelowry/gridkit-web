@@ -23,6 +23,11 @@ export async function openDock(page: Page, name: DockTab) {
   return panel;
 }
 
+/** Runs the case from the dock's Config, which gives way to Results. */
+export async function runCase(page: Page) {
+  await (await openDock(page, 'Config')).getByRole('button', { name: 'Run simulation', exact: true }).click();
+}
+
 /** Closes the dock, which leaves the network the whole workspace. */
 export async function closeDock(page: Page) {
   const toggle = page.getByRole('button', { name: 'Dock', exact: true });
@@ -89,11 +94,11 @@ export async function mappingMenu(page: Page, mark: string, property: string) {
   return menu;
 }
 /** Shows the dock's table of what the case or its state gives each element, and answers its panel. */
-export async function showTable(page: Page, name: 'Model' | 'State') {
-  const panel = await openDock(page, 'Model'), pressed = String(name === 'State');
-  const state = panel.getByRole('group', { name: 'Table controls' }).getByRole('button', { name: 'State', exact: true });
-  if (await state.getAttribute('aria-pressed') !== pressed) await state.click();
-  await expect(state).toHaveAttribute('aria-pressed', pressed);
+export async function showTable(page: Page, name: 'Parameters' | 'State') {
+  const panel = await openDock(page, 'Model');
+  const table = panel.getByRole('group', { name: 'Table', exact: true }).getByRole('button', { name, exact: true });
+  await table.click();
+  await expect(table).toHaveAttribute('aria-pressed', 'true');
   return panel;
 }
 

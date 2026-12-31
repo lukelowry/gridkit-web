@@ -28,7 +28,7 @@ it('passes each step as the page shows it or its button is pressed, and keeps th
   study.update({ ...study.value, events: [{ type: 'out_of_service', time: 1, device: 'line' }] }); flushSync();
   expect(guide.current!.at).toBe(0);
   study.addEvent('fault_on'); flushSync();
-  expect(guide.current).toMatchObject({ at: 1, step: { path: ['Run simulation'] } });
+  expect(guide.current).toMatchObject({ at: 1, step: { path: ['Dock', 'Config', 'Run'] } });
   pass();
   expect(guide.current).toMatchObject({ at: 2, step: { path: ['Dock', 'Results', 'Plot signal', 'Bus', 'Vm'] }, button: undefined });
   pass();

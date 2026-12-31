@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { small, completedRun } from './fixtures/completed-run.js';
-import { caseCommand, dockOptions, inputMenu, json, packed, mappingMenu, openDock, openFiles, closeDialog, closeMappings, editMapping, showSection } from './app.js';
+import { caseCommand, dockOptions, inputMenu, json, packed, mappingMenu, openDock, openFiles, closeDialog, closeMappings, editMapping, showSection, runCase } from './app.js';
 
 /** Every service's first answer is in, so the welcome page shows what is there. */
 const settled = (page: Page) => page.waitForFunction(() => performance.getEntriesByName('gridkit:services').length);
@@ -81,7 +81,7 @@ test('the case menu opens the first state and partition, runs with them and clea
   const buffer = await readFile(await saved.path());
   expect(buffer).toEqual(cut.buffer);
   await pickInputs(page, 'Partition', { ...cut, buffer });
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await expect.poll(run.submitted).toBe(1);
   expect(run.taken[0]).toMatchObject({
     state_file: expect.stringMatching(/^[0-9a-f]{64}\.state\.msgpack$/),
@@ -161,7 +161,7 @@ test('lists every case of the library by folder, finds one by what it starts fro
   await expect(chosen).toBeHidden();
   await expect(page.getByRole('menuitem', { name: /^State/ })).toBeFocused();
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await expect.poll(run.submitted).toBe(1);
   expect(run.taken[0]).toMatchObject({ tmax: 10, state_file: expect.stringMatching(/^[0-9a-f]{64}\.state\.msgpack$/) });
   expect(run.files()).toBe(2);
@@ -236,7 +236,7 @@ test('downloaded case, state and solver files reopen together under their origin
   const model = await download('Download case');
   await inputMenu(page, 'State');
   const from = await download('Download state');
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await dockOptions(page, 'Results');
   const solver = await download("Download run's solver file");
   expect([model.name, from.name, solver.name]).toEqual(['regional.case.msgpack', 'regional.state.msgpack', 'regional.solver.json']);

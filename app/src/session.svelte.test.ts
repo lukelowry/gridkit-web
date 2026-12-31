@@ -62,7 +62,7 @@ it('runs an element’s own event in place of what was scheduled, or shows it in
   await app.solver.connect(); flushSync();
   const menu = () => elementMenu(app, session, bus, null);
   expect(menu().label).toBe('Bus 1');
-  expect(menu().groups.map(labels)).toEqual([['Simulate fault', 'More…'], ['Show in Model', 'Show in State'], ['Properties']]);
+  expect(menu().groups.map(labels)).toEqual([['Simulate fault', 'More…'], ['Show parameters', 'Show state'], ['Properties']]);
   menu().groups[1]![1]!.run();
   expect(session.views).toMatchObject({ table: 'state', selected: bus });
   expect(host.focus).toHaveBeenLastCalledWith('model');

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { eventTypes, issueLabel } from 'formats';
-  import type { ComponentProps } from 'svelte';
+  import type { ComponentProps, Snippet } from 'svelte';
   import { getNotices, mark } from 'ui';
   import DockPanel from 'ui/DockPanel.svelte';
   import Icon from 'ui/Icon.svelte';
@@ -11,8 +11,10 @@
   import Recording from './Recording.svelte';
   import SolverFields from './SolverFields.svelte';
 
-  let { study, plan, active, side, collapsed = $bindable(false), ...dock }: {
+  let { study, plan, runner, active, side, collapsed = $bindable(false), ...dock }: {
     study: StudyEditor; plan: MonitorPlan;
+    /** What runs it. */
+    runner: Snippet;
     /** Whether its tab is the one shown: only then is it said what is wrong with the settings. */
     active: boolean; collapsed?: boolean;
   } & Pick<ComponentProps<typeof DockPanel>, 'side' | 'movable' | 'onmove' | 'onclose'> = $props();
@@ -36,6 +38,7 @@
 </script>
 
 <DockPanel {...dock} label="Config" {side} bind:collapsed>
+  <div class="bar"><SolverFields {study} group="Run" />{@render runner()}</div>
   <div class="form property-list c-scroll-region">
     <div class="sections">
       <div role="group" aria-label="Events">
@@ -68,6 +71,10 @@
 </DockPanel>
 
 <style>
+  .bar { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--spacing-sm);
+    padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-xs) var(--spacing-md); border-bottom: 1px solid var(--color-divider); }
+  .bar > :global(.property-row) { display: flex; gap: var(--spacing-sm); min-height: 0; margin: 0; padding: 0; background: none; }
+  .bar :global(.property-control) { inline-size: 5.5rem; }
   .form { flex: 1; padding: var(--spacing-xs) var(--spacing-md) var(--spacing-md); }
   .sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-md); align-items: start; }
   .sections > * { min-width: 0; container: settings / inline-size; }

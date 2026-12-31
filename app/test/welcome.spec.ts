@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import fixture from 'formats/test/small.case.json' with { type: 'json' };
-import { caseCommand, json, packed, openFiles } from './app.js';
+import { caseCommand, json, packed, openFiles, runCase } from './app.js';
 import { small, completedRun } from './fixtures/completed-run.js';
 
 for (const capability of ['hidePopover', 'any'] as const) {
@@ -91,7 +91,7 @@ test('the page compiles what a network and a run draw with before the first case
   expect(warmed).toBeGreaterThan(20);
   await openFiles(page, json('example.case.msgpack', fixture));
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await expect(page.getByLabel(/^Voltage magnitude plot/)).toHaveAttribute('aria-busy', 'false');
   expect(await linked() - warmed).toBeLessThan(5);
 });
@@ -164,7 +164,7 @@ test('a page whose files were replaced since it opened says so, and offers the p
   await page.route(url => url.pathname === '/', route => route.request().isNavigationRequest() ? route.continue()
     : route.fulfill({ contentType: 'text/html', body: '<!doctype html><script type="module" src="./assets/index-next.js"></script>' }));
   await page.route('**/assets/ResultsDock-*', route => route.fulfill({ status: 404 }));
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await expect(page.getByRole('alert').filter({ hasText: 'GridKit Web updated.' })).toHaveCount(1);
   const reloaded = page.waitForRequest(request => request.isNavigationRequest());
   await page.getByRole('button', { name: 'Reload page', exact: true }).click();

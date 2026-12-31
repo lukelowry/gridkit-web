@@ -58,7 +58,7 @@ const look = (output: string, text: string): Step => ({ marks: dock('results', '
 // Tutorials on results start with a fault and a run. Where those are done already, their steps pass at once.
 const fault: Step = { marks: dock('config', addEventMark('fault_on')), path: ['Dock', 'Config', 'Add bus fault'], text: '1.00 to 1.15 s', done: faulted };
 // A run that fails or is stopped leaves this step open.
-const run: Step = { marks: ['run', 'results:running'], path: ['Run simulation'], text: 'Plot bus voltages (Vm).',
+const run: Step = { marks: dock('config', 'run', 'results:running'), path: ['Dock', 'Config', 'Run'], text: 'Plot bus voltages (Vm).',
   done: session => plotted(session, session.simulation.run) && !session.ran?.changed && faulted(session) };
 const play: Step = { marks: dock('results', 'results:play'), path: ['Dock', 'Results', 'Play'],
   done: ({ simulation }) => !!simulation.run?.clock.playing };
@@ -99,7 +99,7 @@ export const tutorials: readonly Tutorial[] = [
     { marks: [elementMark('fault_on')], path: ['Simulate fault'], text: 'Right-click the selected bus.', done: faultedHere },
     play,
   ] },
-  { id: 'line', title: 'Inspect a line', icon: 'model', summary: 'Line parameters and state', steps: [
+  { id: 'line', title: 'Inspect a line', icon: 'parameters', summary: 'Line parameters and state', steps: [
     { marks: dock('model'), path: ['Dock', 'Model'], done: ({ tables }) => tables.shown },
     { marks: dock('model', classMark(), classMark(branches)), path: ['Dock', 'Model', 'Filter by class', 'Branch'], text: 'Lines and transformers',
       done: ({ views }) => views.tableClass === branches },

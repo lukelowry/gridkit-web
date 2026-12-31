@@ -10,7 +10,7 @@
 
   let { classes, value = $bindable('') }: { classes: readonly ClassRow[]; value?: string } = $props();
   let query = $state('');
-  const selected = $derived(classes.find(({ key }) => key === value)?.display);
+  const selected = $derived(classes.find(({ key }) => key === value)?.display ?? 'All classes');
   const shown = $derived(filterChoices(classes, query, ({ display }) => display));
 </script>
 
@@ -20,11 +20,10 @@
 {/snippet}
 <Popover label="Filter by class" width={280} align="end" onopen={() => { query = ''; }}>
   {#snippet trigger(id)}
-    <button type="button" class="c-icon-btn" class:filtered={!!selected} aria-label="Filter by class" aria-describedby={id + '-selection'}
-      aria-haspopup="dialog" title={`Filter by class: ${selected ?? 'All classes'}`} popovertarget={id} {@attach mark(classMark())}>
-      <Icon name="filter" />
+    <button type="button" aria-label={'Filter by class: ' + selected} title={'Filter by class: ' + selected}
+      aria-haspopup="dialog" popovertarget={id} {@attach mark(classMark())}>
+      <Icon name="filter" /><span>{selected}</span>
     </button>
-    <span class="sr-only" id={id + '-selection'}>{selected ?? 'All classes'}</span>
   {/snippet}
   {#snippet children(close)}
     <PickerPanel label="Find classes" search={classes.length > 6} bind:query empty={!shown.length && !!query.trim()} emptyText="No matching classes.">
@@ -44,5 +43,7 @@
 </Popover>
 
 <style>
-  .filtered { color: var(--color-primary-text); background: var(--color-selected); border-color: var(--color-selection-border); }
+  button { display: inline-flex; align-items: center; gap: var(--spacing-xs); min-width: 0; max-width: 10rem; padding-inline: var(--spacing-sm); font: var(--type-label); }
+  button > :global(svg) { flex: none; }
+  span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 </style>

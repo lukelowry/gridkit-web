@@ -34,7 +34,7 @@ export const glyphs = {
   hidden: ['M2 2l12 12M5.9 3.9A6 6 0 0 1 8 3.5c4.2 0 6.5 4.5 6.5 4.5a13 13 0 0 1-1.8 2.3M10.1 12.1a6 6 0 0 1-2.1.4C3.8 12.5 1.5 8 1.5 8a13 13 0 0 1 1.8-2.3'],
   grip: ['M4 5.5h8M4 8h8M4 10.5h8'],
   // A triangle, a square and a circle: the models a case's elements are, and what the case sets of each.
-  model: ['M8 2 11 7H5z', 'M2 9.5h4.5v4.5H2z', [11.75, 11.75, 2.25]],
+  parameters: ['M8 2 11 7H5z', 'M2 9.5h4.5v4.5H2z', [11.75, 11.75, 2.25]],
   // A gauge: what each element holds at a time, as its state gives it or a run records it.
   state: ['M4.1 12.4A5.5 5.5 0 1 1 11.9 12.4', 'M8 8.5l2.5-2.5', [8, 8.5, 0.75]],
   warning: ['M8 2 14 13H2zM8 6v3M8 11v.01'],

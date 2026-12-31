@@ -430,7 +430,8 @@
   .vt__numeric.vt__cell, .vt__numeric .vt__sort { justify-content: flex-end; }
   /* Row identity remains visible when inspecting fields beyond the viewport. */
   .vt__head:first-child, .vt__cell[data-part="identity"] { position: sticky; left: 0; z-index: 1; background: inherit; border-right: 1px solid var(--color-divider); }
-  .vt__head:first-child { background: var(--color-surface-2); }
+  /* Over the resize marks of the columns that scroll under it. */
+  .vt__head:first-child { z-index: 5; background: var(--color-surface-2); }
   .vt__identity { width: 100%; color: var(--color-primary-text); font-weight: 500; }
   @media (max-width: 767px), (any-pointer: coarse) {
     .vt-shell { --vt-head-h: max(52px, calc(1lh + 17px)); }
