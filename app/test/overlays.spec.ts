@@ -15,7 +15,7 @@ test('the case button pops the side bar out over the workspace, which has the pa
     await page.setViewportSize({ width, height: 844 });
     const header = (await page.getByRole('banner').boundingBox())!, top = header.y + header.height;
     const workspace = { x: 0, y: top, width, height: 844 - top };
-    expect(await page.getByRole('main').boundingBox()).toEqual(workspace);
+    await expect.poll(() => page.getByRole('main').boundingBox()).toEqual(workspace);
     await trigger.click();
     for (const [at, rows] of [['State Default State', 'Partition None'], ['Case information', 'Download case', 'Close case'], ['Export', 'Tutorials', 'Settings']].entries())
       await expect(bar.getByRole('group').nth(at).getByRole('menuitem')).toHaveText(rows);

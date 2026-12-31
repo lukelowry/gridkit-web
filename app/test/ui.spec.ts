@@ -199,7 +199,7 @@ test('columns show all they hold, and the search stays beside its buttons on a s
   for (const key of ['', JSON.stringify(['buses', 'Bus']), JSON.stringify(['devices', 'Branch'])]) {
     await selectClass(page, key);
     await expect(grid.getByRole('gridcell').first()).toBeVisible();
-    expect(await cut()).toEqual([]);
+    await expect.poll(cut).toEqual([]);
   }
   await search.fill('1');
   await expect(page.getByRole('region', { name: 'Model', exact: true }).getByText(/^\d+ match(es)?$/)).toBeVisible();
