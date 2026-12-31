@@ -26,16 +26,15 @@ jobs:
         run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm test
-      - name: Build and check the static site
+      - name: Build the site
         env: { BUILD_REVISION: '${{ github.sha }}' }
         run: |
-          pnpm build:web
-          pnpm smoke:wasm
+          pnpm build
           out="$RUNNER_TEMP/release-web"
           mkdir "$out"
           pnpm exec wrangler versions upload -c deploy/cloudflare/web.json --dry-run
-          (cd app/dist/static && zip -qr "$out/gridkit-web.zip" .)
-          node deploy/release/manifest.ts "$out" app/dist/static "$GITHUB_SHA" > "$out/release.json"
+          (cd app/dist && zip -qr "$out/gridkit-web.zip" .)
+          node deploy/release/manifest.ts "$out" app/dist "$GITHUB_SHA" > "$out/release.json"
       - if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

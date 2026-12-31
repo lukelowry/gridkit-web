@@ -1,5 +1,6 @@
 <script lang="ts">
   import MappingsDock from 'mapping/MappingsDock.svelte';
+  import PlotMappings from 'monitor/PlotMappings.svelte';
   import type ResultsDock from 'monitor/ResultsDock.svelte';
   import { undocked, type Dock } from 'network';
   import ConfigDock from 'study/ConfigDock.svelte';
@@ -14,6 +15,7 @@
   import { runDownloads } from '../menus.js';
   import type { CaseSession } from '../session.svelte.js';
   import type { Workspace } from '../workspace.svelte.js';
+  import RunButton from './RunButton.svelte';
 
   let { workspace, session, areaWidth, areaHeight, menuIn }: {
     workspace: Workspace; session: CaseSession; areaWidth: number; areaHeight: number;
@@ -31,9 +33,9 @@
   });
   type Panel = (typeof panels)[number]['id'];
   type Side = 'right' | 'bottom';
-  let open = $derived(!!run);
-  // A new run brings Results forward. Changing tabs keeps the plot and the editors mounted.
-  let active = $derived<Panel | undefined>(run ? 'results' : undefined);
+  let open = $derived(!!simulation.run);
+  // A new run brings Results forward, and one with nothing to show Config. Changing tabs keeps the plot and the editors mounted.
+  let active = $derived<Panel | undefined>(run ? 'results' : simulation.run ? 'config' : undefined);
   const movable = $derived(areaWidth >= 720);
   const side = $derived<Side>(movable ? preferences.value.dockSide : 'bottom');
   let collapsed = $state(false);
@@ -67,6 +69,15 @@
     if (open) close();
     else await show(active ?? 'config');
   }
+  // The button goes with its panel, so focus goes to the tab of Results.
+  async function start() {
+    session.run();
+    await show('results');
+  }
+  async function stop() {
+    await simulation.run?.stop();
+    if (active === 'results') await show('results');
+  }
   function close() {
     open = false;
     collapsed = false;
@@ -80,6 +91,9 @@
   const panel = $derived({ side, movable, onmove: (side: Side) => { preferences.set({ dockSide: side }); }, onclose: close });
 </script>
 
+{#snippet runner()}
+  <RunButton busy={simulation.busy} blocker={session.blocker()} onrun={start} onstop={stop} />
+{/snippet}
 {#if active}
   <div {id} class={['app-dock', side]} hidden={!open} bind:offsetWidth={width} bind:offsetHeight={height}
     style:width={side === 'right' ? size + 'px' : undefined} style:height={side === 'bottom' && !folded ? size + 'px' : undefined}>
@@ -93,28 +107,30 @@
           onreset={() => { if (side === 'right') preferredWidth = null; else preferredHeight = null; }} />
       {/key}
     {/if}
-    <div class="tabs">
-      <TabList dock {id} label="Dock" options={panels} value={active} onchange={next => { active = next; collapsed = false; }} />
+    <div class="tabs c-on-chrome">
+      <TabList {id} label="Dock" options={panels} value={active} onchange={next => { active = next; collapsed = false; }} />
     </div>
     {#each panels as { id: name, label, controls } (name)}
       <div class="panel" id={controls} role="tabpanel" aria-labelledby="{id}-{name}" hidden={active !== name}>
         {#if name === 'config'}
-          <ConfigDock {study} {plan} active={showing('config')} {...panel} bind:collapsed />
+          <ConfigDock {study} {plan} {runner} active={showing('config')} {...panel} bind:collapsed />
         {:else if name === 'mappings'}
-          <MappingsDock groups={[monitor.mappings, ...network.groups]} look={network.look} reset={network.customized ? () => network.reset() : null}
-            active={showing('mappings')} {...panel} bind:collapsed />
+          <MappingsDock groups={network.groups} look={network.look} active={showing('mappings')} {...panel} bind:collapsed />
         {:else if name === 'model'}
           <ModelDock bind:this={model} {opened} {tables} {views} onopen={session.open} onmenu={menuIn('table')} {...panel} bind:collapsed />
         {:else if run}
           <Lazy load={() => import('monitor/ResultsDock.svelte')}>
             {#snippet children({ default: ResultsDock })}
-              <ResultsDock {monitor} origin={session.origin} downloads={runDownloads(session, workspace)} ondiscard={() => { close(); session.discard(); }}
+              <ResultsDock {monitor} onstop={simulation.busy ? stop : undefined} origin={session.origin} downloads={runDownloads(session, workspace)} ondiscard={() => { close(); session.discard(); }}
                 selected={views.selected} hovered={views.hovered} onhover={ref => views.hover('monitor', ref)} onselect={session.pick} onopen={session.open} onmenu={menuIn('monitor')}
                 {...panel} bind:collapsed bind:controls={resultControls} />
             {/snippet}
           </Lazy>
         {:else}
-          <DockPanel {label} {...panel} bind:collapsed><p class="empty">No results</p></DockPanel>
+          <DockPanel {label} {...panel} bind:collapsed>
+            <div class="c-toolbar"><PlotMappings {monitor} /></div>
+            <p class="empty">No results</p>
+          </DockPanel>
         {/if}
       </div>
     {/each}
@@ -125,9 +141,7 @@
   .app-dock { container-type: inline-size; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
   .panel, .tabs { grid-area: 1 / 1; }
   .panel { min-height: 0; min-width: 0; }
-  .tabs { place-self: start; z-index: 1; inline-size: calc(100% - var(--control-height) - var(--spacing-sm));
+  .tabs { --tab-height: var(--workspace-header-height); place-self: start; z-index: 1; inline-size: calc(100% - var(--control-height) - var(--spacing-sm));
     overflow-x: auto; scrollbar-width: none; }
-  .right .tabs { margin-inline-start: 1px; }
-  .bottom .tabs { margin-block-start: 1px; }
   .empty { margin: auto; color: var(--color-text-3); }
 </style>

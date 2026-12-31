@@ -1,6 +1,6 @@
 import type { OpenState } from 'case';
 import {
-  inputOf, named, withInputs, type Input, type NamedFile, type Partition, type ReadInput, type StudyFiles,
+  inputOf, named, withInputs, type Input, type Partition, type ReadInput, type StudyFiles,
 } from 'formats';
 import { pickedFile, type CaseInput, type LibraryCase, type LibraryFile, type Reading } from 'library';
 import { untrack } from 'svelte';
@@ -8,7 +8,7 @@ import { errorMessage } from 'ui';
 import type { StudyEditor } from './editor.svelte.js';
 
 /** An input a solver file names, and the files it may name. */
-export interface StudyInput<T> {
+interface StudyInput<T> {
   /** What is offered: the files beside the case, and those picked since that could be read. */
   readonly files: readonly LibraryFile[];
   /** The one named. */
@@ -32,12 +32,13 @@ class SharedFile implements LibraryFile {
   readonly size: number;
   readonly reference: string;
   readonly is: LibraryFile['is'];
-  #bytes: File | undefined;
+  #bytes = $state.raw<File>();
   #reading: { readonly life: AbortController; readonly bytes: Promise<File>; readers: number } | undefined;
 
   constructor(private readonly source: LibraryFile) {
     ({ name: this.name, stem: this.stem, size: this.size, reference: this.reference, is: this.is } = source);
   }
+  get file() { return this.#bytes ?? this.source.file; }
   async open({ signal }: Reading = {}) {
     signal?.throwIfAborted();
     if (this.#bytes) return this.#bytes;
@@ -88,11 +89,8 @@ class Selection<T> implements StudyInput<T> {
     return error ?? (reference !== undefined && !this.file ? `Open ${reference} with the case.` : this.#held?.error ?? '');
   });
   readonly issues = $derived.by(() => this.error ? [this.error] : this.value === null ? [] : this.issuesOf(this.value));
-  /** It as a solver is given it, named by its content. */
-  get given(): NamedFile | null {
-    const { input } = this.#held ?? {};
-    return input ? { name: `${input.digest}.${this.kind}.msgpack`, open: () => input.data } : null;
-  }
+  /** It as a solver is given it. */
+  get given() { return this.#held?.input?.data ?? null; }
 
   constructor(private readonly study: StudyEditor, private readonly kind: CaseInput, beside: readonly LibraryFile[],
     private readonly inspect: (file: File, signal: AbortSignal) => Promise<Input<T>>, private readonly issuesOf: (value: T) => readonly string[]) {

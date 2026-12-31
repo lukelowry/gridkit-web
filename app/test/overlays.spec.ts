@@ -15,7 +15,7 @@ test('the case button pops the side bar out over the workspace, which has the pa
     await page.setViewportSize({ width, height: 844 });
     const header = (await page.getByRole('banner').boundingBox())!, top = header.y + header.height;
     const workspace = { x: 0, y: top, width, height: 844 - top };
-    expect(await page.getByRole('main').boundingBox()).toEqual(workspace);
+    await expect.poll(() => page.getByRole('main').boundingBox()).toEqual(workspace);
     await trigger.click();
     for (const [at, rows] of [['State Default State', 'Partition None'], ['Case information', 'Download case', 'Close case'], ['Export', 'Tutorials', 'Settings']].entries())
       await expect(bar.getByRole('group').nth(at).getByRole('menuitem')).toHaveText(rows);
@@ -24,8 +24,8 @@ test('the case button pops the side bar out over the workspace, which has the pa
     expect([box.x, box.y, box.y + box.height]).toEqual([0, top, 844]);
     expect(await page.getByRole('main').boundingBox()).toEqual(workspace);
     // Its icons stand under what the case button leads with.
-    const [leaf, icon] = await Promise.all([trigger.locator('img').boundingBox(), bar.getByRole('menuitem').first().locator('svg').first().boundingBox()]);
-    expect([icon!.x, icon!.width]).toEqual([leaf!.x, leaf!.width]);
+    const [lead, icon] = await Promise.all([trigger.locator(':scope > *').first().boundingBox(), bar.getByRole('menuitem').first().locator('svg').first().boundingBox()]);
+    expect(icon!.x).toBe(lead!.x);
     expect(await bar.evaluate(menu => menu.scrollWidth <= menu.clientWidth
       && [...menu.querySelectorAll('.c-action__detail')].every(detail => detail.scrollWidth <= detail.clientWidth))).toBe(true);
     await bar.getByRole('menuitem', { name: /^State/ }).click();

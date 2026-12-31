@@ -2,9 +2,9 @@
   import type { Attachment } from 'svelte/attachments';
   import { rove } from './focus.js';
 
-  let { id, label, options, value, disabled = false, dock = false, onchange }: {
+  let { id, label, options, value, disabled = false, onchange }: {
     id: string; label: string; options: readonly { id: Key; label: string; controls: string; attach?: Attachment<HTMLButtonElement> }[];
-    value: Key; disabled?: boolean; dock?: boolean; onchange: (key: Key) => void;
+    value: Key; disabled?: boolean; onchange: (key: Key) => void;
   } = $props();
 
   function step(event: KeyboardEvent, index: number) {
@@ -17,24 +17,24 @@
   }
 </script>
 
-<div class={{ dock }} role="tablist" aria-label={label}>
+<div role="tablist" aria-label={label}>
   {#each options as option, i (option.id)}
     <button type="button" role="tab" {@attach option.attach} id="{id}-{option.id}" aria-selected={value === option.id} aria-controls={option.controls}
-      tabindex={value === option.id ? 0 : -1} {disabled} onclick={() => onchange(option.id)} onkeydown={event => step(event, i)}>
+      data-label={option.label} tabindex={value === option.id ? 0 : -1} {disabled} onclick={() => onchange(option.id)} onkeydown={event => step(event, i)}>
       {option.label}
     </button>
   {/each}
 </div>
 
 <style>
-  div { display: flex; gap: var(--spacing-2xs); }
-  button { flex: 1; min-height: 26px; padding: var(--spacing-2xs) var(--spacing-sm); color: var(--color-text-2); font: var(--type-label); }
-  button[aria-selected="true"] { background: var(--color-selected); color: var(--color-primary-text); border-color: var(--color-selection-border); }
-  .dock { gap: 0; }
-  .dock button { flex: none; min-block-size: var(--workspace-header-height); padding-inline: var(--spacing-md);
-    border: 0; border-bottom: 1px solid transparent; border-radius: 0; }
-  .dock button[aria-selected="true"] { background: var(--color-surface-1); color: var(--color-text-1); }
-  @container (max-width: 20rem) { .dock button { padding-inline: var(--spacing-sm); } }
-  @media (forced-colors: active) { .dock button[aria-selected="true"] { text-decoration: underline; } }
-  @media (max-width: 767px), (any-pointer: coarse) { button { min-height: var(--spacing-touch-h); } }
+  /* A word each, and a line under the one shown. */
+  div { display: flex; }
+  button { position: relative; flex: none; min-block-size: var(--tab-height, var(--control-height)); padding-block: 0; border: 0; color: var(--color-text-3); }
+  /* As wide as it is when shown, so choosing one moves none. */
+  button::before { content: attr(data-label); display: block; block-size: 0; overflow: hidden; visibility: hidden; font-weight: var(--weight-emphasis); }
+  button:is(:hover:not(:disabled), [aria-selected="true"]) { color: var(--color-text-1); }
+  button[aria-selected="true"] { font-weight: var(--weight-emphasis); }
+  button[aria-selected="true"]::after { content: ''; position: absolute; inset: calc(50% + 0.5lh + 5px) var(--spacing-md) auto; block-size: 2px; border-radius: 1px; background: var(--color-primary-text); }
+  @container (max-width: 20rem) { button { padding-inline: var(--spacing-sm); } button[aria-selected="true"]::after { inset-inline: var(--spacing-sm); } }
+  @media (forced-colors: active) { button[aria-selected="true"]::after { background: Highlight; } }
 </style>

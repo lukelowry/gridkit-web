@@ -257,7 +257,7 @@
               {@render timeInput('Start', start)}
               {@render timeInput('End', end)}
               <label>Speed<select aria-label="Speed" bind:value={speed}>{#each speeds as rate (rate)}<option value={rate}>{rate}&times;</option>{/each}</select></label>
-              <button type="button" disabled={start === range[0] && end === range[1]}
+              <button type="button" class="secondary" disabled={start === range[0] && end === range[1]}
                 onclick={() => { start = range[0]; end = range[1]; }}><Icon name="undo" />Whole simulation</button>
             </div>
           </fieldset>
@@ -314,19 +314,19 @@
       {#if progress !== null}<progress class="export-progress" max="1" value={progress} aria-label={movie ? 'Rendering' : 'Saving'}></progress>{/if}
       <div class="actions">
         {#if !movie}
-          <button type="button" title={copyAvailable ? 'Copy as PNG' : 'Clipboard unavailable. Use Download.'}
+          <button type="button" class="secondary" title={copyAvailable ? 'Copy as PNG' : 'Clipboard unavailable. Use Download.'}
             disabled={busy || !copyAvailable} onclick={copyPicture}>{copied ? 'Copied' : 'Copy PNG'}</button>
         {/if}
         {#if ready}
           <span role="status">Video ready</span>
-          <button type="button" onclick={() => { ready = null; error = ''; }}>Edit</button>
+          <button type="button" class="secondary" onclick={() => { ready = null; error = ''; }}>Edit</button>
         {/if}
         <button type="button" class="primary" disabled={!busy && !ready && !recordable} onclick={exportFile}>
           {busy ? 'Stop' : movie && !ready ? 'Render MP4' : 'Download ' + type}
         </button>
       </div>
     {:else}
-      <button type="button" onclick={() => { kind = 'image'; }}>Export image</button>
+      <button type="button" class="secondary" onclick={() => { kind = 'image'; }}>Export image</button>
     {/if}
   {/snippet}
 </Dialog>
@@ -344,17 +344,17 @@
     margin: 0; padding: var(--spacing-md) var(--spacing-lg) var(--spacing-lg); background: var(--color-surface-2); }
   .clip { flex: none; display: grid; gap: var(--spacing-sm); font: var(--type-compact); }
   .timeline, .interval, .interval label, .interval button, .include { display: flex; align-items: center; gap: var(--spacing-sm); }
-  .timeline input { flex: 1; min-width: 0; padding-inline: 0; accent-color: var(--color-primary-text); }
+  .timeline input { flex: 1; min-width: 0; }
   .timeline span { min-width: 5.5em; text-align: right; font-variant-numeric: tabular-nums; }
   .interval { flex-wrap: wrap; gap: var(--spacing-sm) var(--spacing-lg); }
   .interval .c-field { width: 6.25rem; }
   .interval select { width: 5.75rem; }
   .interval button { margin-inline-start: auto; padding-inline: var(--spacing-xs); }
-  .panel { min-height: 0; padding: var(--spacing-lg); overflow: auto; overscroll-behavior: contain; border-left: 1px solid var(--color-border); }
+  .panel { min-height: 0; padding: var(--spacing-lg); overflow: auto; overscroll-behavior: contain; }
   fieldset + fieldset { margin-top: var(--spacing-xl); }
-  legend { margin-bottom: var(--spacing-sm); font: var(--type-title); }
+  legend { margin-bottom: var(--spacing-sm); padding: 0; font: var(--type-label); font-weight: var(--weight-emphasis); }
   .panel fieldset { gap: 0; }
-  .property-row { grid-template-columns: 32% minmax(0, 1fr); gap: var(--spacing-sm); font: var(--type-compact); }
+  .property-row { --property-columns: 32% minmax(0, 1fr); gap: 0 var(--spacing-sm); }
   .property-control :global(.c-field input), .clip input[type="number"] { text-align: right; }
   .include { min-height: var(--control-height); cursor: pointer; }
   .problem { font: var(--type-compact); color: var(--color-error); }
@@ -364,7 +364,7 @@
   .details { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-xs) var(--spacing-md);
     max-width: 100%; font: var(--type-compact); font-variant-numeric: tabular-nums; }
   .details strong { max-width: min(26ch, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .details span { border-left: 1px solid var(--color-border); padding-inline-start: var(--spacing-md); color: var(--color-text-2); white-space: nowrap; }
+  .details span { color: var(--color-text-2); white-space: nowrap; }
   .export-progress { position: absolute; inset: 0 0 auto; appearance: none; width: 100%; height: 2px; margin: 0; border: 0; background: var(--color-divider); overflow: hidden; }
   .export-progress::-webkit-progress-bar { background: var(--color-divider); }
   .export-progress::-webkit-progress-value { background: var(--color-primary-text); }
@@ -374,14 +374,13 @@
     .export figure { flex: none; }
     figure { gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-md) var(--spacing-md); }
     .export figure :global(.picture-area) { flex: none; height: clamp(168px, min(38dvh, var(--preview-height)), 380px); }
-    .panel { flex: none; overflow: visible; padding: var(--spacing-md); border-left: 0; border-top: 1px solid var(--color-border); }
+    .panel { flex: none; overflow: visible; padding: var(--spacing-md); }
     .interval { display: grid; grid-template-columns: 1fr 1fr; gap: var(--spacing-sm); }
     .interval label { justify-content: space-between; min-width: 0; }
     .interval select, .interval .c-field { min-width: 0; width: min(66%, 6.25rem); }
     .interval .c-field input { padding-inline: 0; }
     .interval button { padding-inline: 0; }
     .details { column-gap: var(--spacing-sm); }
-    .details span { border: 0; padding: 0; }
     .unavailable { margin: auto; padding: var(--spacing-lg); }
   }
 </style>

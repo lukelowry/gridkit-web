@@ -21,14 +21,20 @@ export class Tutorials {
   /** The ids of the tutorials finished in this browser. */
   completed = $state.raw<ReadonlySet<string>>(new Set());
 
-  constructor(private readonly workspace: Workspace) { this.completed = stored(workspace.host.storage); }
+  readonly #touch: ReturnType<Workspace['host']['media']>;
 
-  /** The step to do and where it comes, and the label of the button that passes it, on a step with one. */
+  constructor(private readonly workspace: Workspace) {
+    this.completed = stored(workspace.host.storage);
+    this.#touch = workspace.host.media('(pointer: coarse)');
+  }
+
+  /** The step to do and where it comes, its text, and the label of the button that passes it, on a step with one. */
   readonly current = $derived.by(() => {
     if (!this.#running) return null;
     const { tutorial, at } = this.#running, step = tutorial.steps[at]!;
     const button = step.done !== 'button' ? undefined : at + 1 < tutorial.steps.length ? 'Next' : 'Done';
-    return { kind: 'step', tutorial, at, step, button } as const;
+    const text = this.#touch.current && step.touch || step.text;
+    return { kind: 'step', tutorial, at, step, text, button } as const;
   });
   /** The tutorial just finished, and the next not yet finished after it: shown until another starts or it is put away. */
   readonly finished = $derived.by(() => {
@@ -42,21 +48,10 @@ export class Tutorials {
   start = async (tutorial: Tutorial, reading: Reading = {}) => {
     const { workspace } = this;
     if (workspace.session) workspace.dialogs.close('tutorials');
-    else if (!await workspace.openCase(() => this.#find(), reading)) return;
+    else if (!await workspace.openCase(async () => ({ entry: await workspace.find(({ stem }) => stem === tutorialCase, tutorialCase) }), reading)) return;
     this.#finished = null;
     this.#running = { tutorial, at: 0 };
   };
-  async #find() {
-    const { cases, notices } = this.workspace;
-    if (!cases) throw new Error('Library unavailable.');
-    if (!cases.catalog) {
-      void notices.announce('Reading library…');
-      await cases.refresh();
-    }
-    const entry = cases.catalog?.cases.find(entry => entry.stem === tutorialCase);
-    if (!entry) throw new Error(cases.error || `${tutorialCase} is not in the library.`);
-    return { entry };
-  }
   /** Ends the tutorial running, or puts away the one just finished. */
   stop = () => { this.#running = null; this.#finished = null; };
   /** Passes `step`, as the page sees it done or its button is pressed. */

@@ -62,7 +62,7 @@ it('runs an element’s own event in place of what was scheduled, or shows it in
   await app.solver.connect(); flushSync();
   const menu = () => elementMenu(app, session, bus, null);
   expect(menu().label).toBe('Bus 1');
-  expect(menu().groups.map(labels)).toEqual([['Simulate fault', 'More…'], ['Show in Model', 'Show in State'], ['Properties']]);
+  expect(menu().groups.map(labels)).toEqual([['Simulate fault', 'More…'], ['Show parameters', 'Show state'], ['Properties']]);
   menu().groups[1]![1]!.run();
   expect(session.views).toMatchObject({ table: 'state', selected: bus });
   expect(host.focus).toHaveBeenLastCalledWith('model');
@@ -105,12 +105,9 @@ it('says what a run started from once the next would have it otherwise, and what
   expect([session.simulation.run, session.origin]).toEqual([null, '']);
 });
 
-it('saves its case byte for byte, or first shows why it is unfinished', async () => {
-  const { app, session, host } = await testSession();
+it('saves its case byte for byte', async () => {
+  const { session, host } = await testSession();
   await session.download();
-  expect(app.dialogs.shown).toMatchObject([{ kind: 'issues' }]);
-  expect(host.save).not.toHaveBeenCalled();
-  await session.saveCase();
   const [name, file] = host.save.mock.calls[0]!;
   expect(name).toBe('example.case.msgpack');
   expect(await file.arrayBuffer()).toEqual(await smallCase().arrayBuffer());

@@ -32,10 +32,13 @@ export interface Host {
   save(name: string, file: Blob): void;
   /** Where the browser keeps what its user set, by key. */
   readonly storage: Pick<Storage, 'getItem' | 'setItem'>;
+  /** What stays with the tab as its page is loaded again. */
+  readonly history: Pick<History, 'state' | 'replaceState'>;
 }
 
-/** A case in a library, with one of its states or none, or the files its user picked. */
-export type CaseSource = { readonly entry: LibraryCase; readonly state?: LibraryFile | null | undefined } | { readonly files: readonly File[] };
+/** A case in a library, with one of its states or none, the files its user picked, or a case as it was kept. */
+export type CaseSource = { readonly entry: LibraryCase; readonly state?: LibraryFile | null | undefined }
+  | { readonly files: readonly File[] } | { readonly kept: unknown };
 
 async function code() {
   const [{ openCase }, { chosenCase }, { CaseSession }] = await Promise.all([import('case'), import('./chosen.js'), import('./session.svelte.js')]);
@@ -61,6 +64,8 @@ export class Workspace {
   session = $state.raw<CaseSession | null>(null);
   /** The library's cases, while it answers. */
   readonly cases = $derived.by(() => this.library.value && new LibraryCases(this.library.value));
+  /** Settles once the case open before the page was loaded again is open, or could not be. */
+  readonly reopened: Promise<boolean>;
   #code: ReturnType<typeof code> | undefined;
   #disposed = false;
   readonly #stop: () => void;
@@ -72,7 +77,12 @@ export class Workspace {
     this.library = new Connection(signal => services.library(signal));
     this.opening = new Opening((file, signal) => this.read(file, signal));
     this.configured = this.#configure();
-    this.#stop = $effect.root(() => { this.notices.watch(() => this.preferences.issue || this.#siteIssue); });
+    const kept: unknown = host.history.state;
+    this.#stop = $effect.root(() => {
+      this.notices.watch(() => this.preferences.issue || this.#siteIssue);
+      $effect(() => this.#keep());
+    });
+    this.reopened = kept ? this.openCase({ kept }) : Promise.resolve(false);
     // Each service's first verdict is marked, for what waits on the page to settle: its browser tests.
     const connections = { solver: this.solver, library: this.library };
     void Promise.all(Object.values(connections).map(service => service.connect())).then(() => {
@@ -95,6 +105,27 @@ export class Workspace {
     this.solver.recover();
     this.library.recover();
   }
+  /** Keeps the case with the tab, once it stops changing: browsers limit how often. One that ends the page as it opens is not kept. */
+  #keep() {
+    const { session, host: { history } } = this;
+    if (!session) { history.replaceState(null, ''); return; }
+    const { kept } = session;
+    const wait = setTimeout(() => { try { history.replaceState(kept, ''); } catch { /* it opens again as last kept */ } }, 500);
+    return () => clearTimeout(wait);
+  }
+  /** The library's case that `fits`, which goes by `name`. */
+  readonly find = async (fits: (entry: LibraryCase) => boolean, name: string): Promise<LibraryCase> => {
+    if (!this.cases) await this.library.connect();
+    const { cases } = this;
+    if (!cases) throw new Error('Library unavailable.');
+    if (!cases.catalog) {
+      void this.notices.announce('Reading library…');
+      await cases.refresh();
+    }
+    const entry = cases.catalog?.cases.find(fits);
+    if (!entry) throw new Error(cases.error || `${name} is not in the library.`);
+    return entry;
+  };
   /** Loads what a case opens with, before any is chosen, so opening the first waits only for its file. */
   prepare() {
     return this.#code ??= code().catch((cause: unknown) => { this.#code = undefined; throw cause; });
@@ -127,10 +158,9 @@ export class Workspace {
       const source = typeof choose === 'function' ? await choose() : choose;
       if (ended()) return false;
       const { CaseSession, chosenCase } = await this.prepare();
-      const { entry, study } = await chosenCase(source);
-      const read = await opening.take(entry, reading);
+      const chosen = await chosenCase(source, this.find), read = await opening.take(chosen.entry, reading);
       if (ended()) { read.opened.close(); return false; }
-      this.#show(new CaseSession(entry, read, study, this));
+      this.#show(new CaseSession(chosen, read, this));
       void notices.announce('Case opened.');
       this.host.focus('network');
       return true;
@@ -157,6 +187,12 @@ export class Workspace {
     session.close();
     void this.notices.announce('Case closed.');
     this.host.focus('welcome');
+  };
+  /** Opens the case again from what is kept of it. */
+  readonly reopenCase = async () => {
+    const kept = this.session?.kept;
+    this.closeCase();
+    if (kept) await this.openCase({ kept });
   };
 
   /** Saves what `make` answers as `name`, and says so of `what`, or why it could not. */

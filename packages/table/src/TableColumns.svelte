@@ -44,7 +44,7 @@
   {#snippet children()}
     {#if open}
       <PickerPanel label="Find columns" search={columns.length > 6} bind:query empty={!shown.length}
-        emptyText={query.trim() ? 'No matching columns.' : 'No adjustable columns.'}>
+        emptyText={query.trim() ? 'No matching columns' : 'No adjustable columns'}>
         {#snippet header()}
           <h2>Columns</h2>
           <div class="c-toolbar__group" role="group" aria-label="Column actions">

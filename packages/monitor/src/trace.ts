@@ -1,37 +1,52 @@
 import { deviates, fieldOf, measureUnit, percentable, sampledField, signalLabel } from 'case';
 import { outputIds } from 'formats';
-import { categorical, linearCurve, time, type Mapping } from 'mapping';
-import { overlap, type Band, type Quantity } from 'run';
+import { categorical, linearCurve, monitoredNext, time, type Mapping } from 'mapping';
+import { isRecorded, overlap, type Band, type Quantity, type Recordable } from 'run';
 import { derivedOutput, recordedField, type Basis } from 'solver';
 import type { Command, MenuItem } from 'ui';
+import * as z from 'zod';
 import type { MonitorOptions } from './options.js';
 
 /** What the plot traces: `y` as `basis` measures it, against time or `x` of the same elements, colored by `color`. A null axis is time. */
-export interface Trace {
-  readonly x: Quantity | null;
-  readonly y: Quantity | null;
-  readonly color: Quantity | null;
+export interface Trace<Read extends Recordable = Quantity> {
+  readonly x: Read | null;
+  readonly y: Read | null;
+  readonly color: Read | null;
   readonly basis: Basis;
 }
-/** A trace by its quantities' keys, which every run that records them can restore. */
+/** One chosen, of outputs that a run may have yet to record. */
+export type Chosen = Trace<Recordable>;
+/** A trace by its outputs' keys, which hold in every run of a case. One without a `y` or `x` is of the usual output. */
 export interface TraceKeys { readonly x: string | null; readonly y: string | null; readonly color: string | null; readonly basis: Basis }
-export const keysOf = ({ x, y, color, basis }: Trace): TraceKeys => ({ x: x?.key ?? null, y: y?.key ?? null, color: color?.key ?? null, basis });
+export const usual: TraceKeys = { x: null, y: null, color: null, basis: 'value' };
+const key = z.string().nullable();
+/** Those as they are kept. */
+export const traceSchema: z.ZodType<TraceKeys> = z.object({ x: key, y: key, color: key, basis: z.enum(['value', 'change', 'percent']) });
+export const keysOf = ({ x, y, color, basis }: Chosen): TraceKeys => ({ x: x?.key ?? null, y: y?.key ?? null, color: color?.key ?? null, basis });
 
-/** `keys`' trace where `quantities` hold them, else bus voltage magnitude, else the first of them, over time. */
-export function traceOf(keys: TraceKeys, quantities: readonly Quantity[]): Trace {
-  const find = (key: string | null) => quantities.find(quantity => quantity.key === key) ?? null, x = find(keys.x);
-  const usual = () => quantities.find(({ output, scope }) => output === outputIds.voltage && scope === 'Bus') ?? quantities[0] ?? null;
-  const y = x && keys.y === null ? null : find(keys.y) ?? usual();
+/** `keys`' trace where `outputs` hold them, else bus voltage magnitude, else the first that is recorded, over time. */
+export function traceOf(keys: TraceKeys, outputs: readonly Recordable[]): Chosen {
+  const find = (key: string | null) => outputs.find(output => output.key === key) ?? null, x = find(keys.x);
+  function first() {
+    const recorded = outputs.filter(isRecorded), known = recorded.length ? recorded : outputs;
+    return known.find(({ output, scope }) => output === outputIds.voltage && scope === 'Bus') ?? known[0] ?? null;
+  }
+  const y = x && keys.y === null ? null : find(keys.y) ?? first();
   return settled({ x: x && y && !overlap(x, y) ? null : x, y, color: find(keys.color), basis: keys.basis });
 }
 /** `trace` without a color its lines have none of, or a measure its quantity has none of: an angle's percent reads as its change. */
-function settled(trace: Trace): Trace {
+function settled(trace: Chosen): Chosen {
   const { y, color, basis } = trace;
   return { ...trace, color: color && canColor(trace, color) ? color : null,
     basis: !y ? 'value' : basis === 'percent' && !percentable(y.output, y.unit) ? 'change' : basis };
 }
+/** `trace` as the run recorded it; null until it has recorded what is along both axes. Lines draw without a color it has not. */
+export function recordedOf({ x, y, color, basis }: Chosen): Trace | null {
+  if (!x && !y || x && !isRecorded(x) || y && !isRecorded(y)) return null;
+  return { x, y, color: color && isRecorded(color) ? color : null, basis };
+}
 /** Whether an element the plot draws records `color` too. */
-export function canColor({ x, y }: Pick<Trace, 'x' | 'y'>, color: Quantity) {
+export function canColor({ x, y }: Pick<Chosen, 'x' | 'y'>, color: Recordable) {
   const drawn = [x, y].filter(axis => axis !== null);
   return drawn.length > 0 && overlap(color, ...drawn);
 }
@@ -39,7 +54,7 @@ export function canColor({ x, y }: Pick<Trace, 'x' | 'y'>, color: Quantity) {
  * `trace` with other quantities or another measure; null where it cannot be. The plot's signal decides: a quantity across it stays
  * where the two share elements. Moving time to one axis moves a single quantity to the other.
  */
-export function traced(trace: Trace, change: Partial<Trace>): Trace | null {
+export function traced(trace: Chosen, change: Partial<Chosen>): Chosen | null {
   const next = { ...trace, ...change };
   if (!next.x && !next.y) {
     if (change.x === undefined) next.x = trace.y;
@@ -67,13 +82,13 @@ export function bandOf({ y, basis }: Trace, by: Band['by'], quantities: readonly
 }
 
 /** What an axis or a color scales: a quantity as a measure of it, or time without one. */
-export interface Scale { readonly quantity: Quantity | null; readonly basis: Basis }
+export interface Scale { readonly quantity: Recordable | null; readonly basis: Basis }
 /** What a scale's limits and colors are kept by: the same wherever its quantity is drawn, and apart for each measure of it. */
 export const scaleKey = ({ quantity, basis }: Scale) => quantity ? basis + ':' + quantity.key : time;
 /** The signal a scale reads. */
 export const scaleField = ({ quantity, basis }: Scale) => quantity ? fieldOf({ output: sampledField(quantity.output), basis }) : time;
 /** What colors the trace; null where each series has a color of its own. */
-export function colorScale({ x, y, color, basis }: Trace, by: MonitorOptions['colorBy']): Scale | null {
+export function colorScale({ x, y, color, basis }: Chosen, by: MonitorOptions['colorBy']): Scale | null {
   if (color) return { quantity: color, basis: 'value' };
   if (by === 'series') return null;
   return by === 'value' && y ? { quantity: y, basis } : { quantity: by === 'x' ? x : null, basis: 'value' };
@@ -89,30 +104,29 @@ export function colorMapping(scale: Scale | null, { palette, colors }: MonitorOp
 }
 const series = ['#0072b2', '#009e73', '#d55e00', '#cc79a7', '#56b4e9', '#e69f00', '#6c6c6c'];
 
-/** A quantity's name, with its class where others record an output of that name. */
-export function quantityLabel(quantities: readonly Quantity[], { output, scope, unit }: Quantity, basis: Basis = 'value') {
+/** An output's name, with its class where others of `outputs` have that name. */
+export function outputLabel(outputs: readonly Recordable[], { output, scope, unit }: Recordable, basis: Basis = 'value') {
   const name = signalLabel(output, measureUnit(unit, basis));
-  return quantities.some(other => other.output === output && other.scope !== scope) ? scope + ' ' + name : name;
-}
-/** What a plot of `trace` is called. */
-export function traceTitle({ x, y, basis }: Trace, quantities: readonly Quantity[]) {
-  if (!x && !y) return 'Results';
-  const vertical = y ? quantityLabel(quantities, y, basis) : 'Time';
-  return x ? vertical + ' vs ' + quantityLabel(quantities, x) : vertical;
+  return outputs.some(other => other.output === output && other.scope !== scope) ? scope + ' ' + name : name;
 }
 
-/** What the plot menu's groups are marked with, by class, and its choices, by class and output. */
-export const signalMark = (scope: string, output?: string) => 'results:' + scope + (output === undefined ? '' : '/' + output);
-/** The quantities to plot, by class. */
-export function signalMenu(quantities: readonly Quantity[], { x, y }: Trace, choose: (y: Quantity | null) => void): MenuItem[] {
+/** What the plot maps signals to. */
+export const plotted = { y: 'Y', x: 'X', color: 'Color' } as const;
+export type Plotted = keyof typeof plotted;
+/** What a picker of the plot is marked with, and in its menu a class and an output of it. */
+export const plotMark = (property: Plotted, scope?: string, output?: string) => ['plot:' + property, scope, output].filter(part => part !== undefined).join('/');
+/** `outputs` by class, as a menu of `property` offers them: grayed where the next run is to record them, and only those it `takes`. */
+export function outputMenu(property: Plotted, outputs: readonly Recordable[], chosen: Recordable | null, { takes, later, choose }: {
+  takes(output: Recordable): boolean; later(output: Recordable): boolean; choose(output: Recordable): void;
+}): MenuItem[] {
   const groups = new Map<string, Command[]>();
-  for (const quantity of quantities) {
-    const { scope, output, unit, label } = quantity, derived = derivedOutput(output), name = derived ? 'Derived' : scope;
+  for (const each of outputs) {
+    const { scope, output, unit, label } = each, derived = derivedOutput(output), name = derived ? 'Derived' : scope, muted = later(each);
     (groups.get(name) ?? groups.set(name, []).get(name)!).push({
-      label: derived?.label ?? output, detail: unit, description: derived?.calculation ?? label, checked: y === quantity,
-      mark: signalMark(scope, output), run: () => choose(quantity),
+      label: derived?.label ?? output, detail: unit, description: [derived?.calculation ?? label, muted && monitoredNext([output])].filter(Boolean).join('\n'),
+      checked: chosen === each, disabled: !takes(each), muted, mark: plotMark(property, scope, output), run: () => choose(each),
     });
   }
-  return [...x ? [{ label: 'Time', checked: !y, run: () => choose(null) }] : [],
-    ...Array.from(groups, ([label, items]) => ({ label, count: items.length, selected: items.some(item => item.checked), groups: [items], mark: signalMark(label) }))];
+  return Array.from(groups, ([label, items]) => ({ label, count: items.length, selected: items.some(({ checked }) => checked),
+    disabled: items.every(({ disabled }) => disabled), groups: [items], mark: plotMark(property, label) }));
 }

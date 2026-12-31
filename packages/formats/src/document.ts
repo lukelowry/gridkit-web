@@ -1,7 +1,7 @@
 import * as z from 'zod';
 import type { Bus, Case, FileIndex, Signal } from './case-file.js';
 import {
-  collections, fieldReader, portsOf, rowsByIdentifier, targetKey, targetOf,
+  collections, fieldReader, rowsByIdentifier, targetKey, targetOf,
   type Collection, type Connection, type ElementRecord, type ElementRef, type ElementTarget, type Position, type Space,
 } from './elements.js';
 import { FieldIndex, type FieldGroup } from './fields.js';
@@ -39,6 +39,7 @@ export interface RowAddress { readonly collection: Collection; readonly index: n
 class Rows {
   #byId?: Map<string, RowAddress>;
   #identifiers = new Map<Collection, Map<string | number, number>>();
+  #classes = new Map<Collection, readonly string[]>();
   constructor(readonly file: FileIndex) {}
   get byId() {
     if (this.#byId) return this.#byId;
@@ -54,6 +55,15 @@ class Rows {
     if (!ids) this.#identifiers.set(collection, ids = rowsByIdentifier(this.file.keys[collection].nativeIds));
     return ids;
   }
+  classes(collection: Collection) {
+    let classes = this.#classes.get(collection);
+    if (!classes) {
+      const own: string[] = new Array(this.file.keys[collection].ids.length);
+      for (const [kind, rows] of this.file.keys[collection].classes) for (const row of rows) own[row] = kind;
+      this.#classes.set(collection, classes = own);
+    }
+    return classes;
+  }
   read(collection: Collection, index: number): NativeRow {
     const { bytes, offsets } = this.file;
     return unpack(bytes.subarray(offsets[collection][index], offsets[collection][index + 1]));
@@ -65,9 +75,6 @@ export class CaseDocument {
   readonly #file: FileIndex;
   readonly #elements = new Map<string, ElementRecord>();
   readonly #rows: Partial<Record<Collection, readonly ElementRecord[]>> = {};
-  #connected = false;
-  readonly #signalOutputs = new Map<string, number>();
-  readonly #possibleOutputs = new Set<number>();
   #fields: FieldIndex | undefined;
   readonly #ports = new Map<string, Ports>();
 
@@ -110,6 +117,7 @@ export class CaseDocument {
   /** The number or ID GridKit knows each element by. */
   identifiers(collection: Collection) { return this.#file.keys[collection].nativeIds; }
   names(collection: Collection) { return this.#file.names[collection]; }
+  classes(collection: Collection) { return this.source.classes(collection); }
   /** The buses' coordinate or nominal voltage `field`, NaN where a bus has none; undefined for any other. */
   busColumn(field: string): Float64Array | undefined {
     return Object.hasOwn(this.#file.coordinates, field) ? this.#file.coordinates[field] : undefined;
@@ -127,13 +135,14 @@ export class CaseDocument {
     if (!address || (typeof ref !== 'string' && address.collection !== ref.collection)) return;
     return this.rowAt(address.collection, address.index);
   }
-  #members({ collection, class: kind }: ElementTarget) {
+  /** The rows of a class, in file order; undefined for a whole collection. */
+  members({ collection, class: kind }: ElementTarget) {
     return kind === undefined ? undefined : this.#file.keys[collection].classes.get(kind) ?? new Uint32Array();
   }
-  count(target: ElementTarget) { return (this.#members(target) ?? this.ids(target.collection)).length; }
+  count(target: ElementTarget) { return (this.members(target) ?? this.ids(target.collection)).length; }
   /** File positions in the requested window, in table order. */
   *indices(target: ElementTarget, offset = 0, limit = Infinity) {
-    const members = this.#members(target), end = Math.min(this.count(target), offset + limit);
+    const members = this.members(target), end = Math.min(this.count(target), offset + limit);
     for (let i = offset; i < end; i++) yield members ? members[i]! : i;
   }
   /** Reads one field of any row, for a whole column at little more than its rows cost. */
@@ -194,16 +203,6 @@ export class CaseDocument {
     const index = this.source.identifiers(collection).get(identifier);
     return index !== undefined && (index < 0 || this.ids(collection)[index] !== except?.id);
   }
-  #connections() {
-    if (this.#connected) return;
-    this.#connected = true;
-    for (const collection of ['buses', 'devices'] as const) for (const row of this.rows(collection)) this.#indexConnections(row);
-  }
-  /** A missing producer is inconclusive if an undeclared device has a port with this number. */
-  signalOutputCount(signal: ElementRef): number | undefined {
-    this.#connections();
-    return this.#signalOutputs.get(signal.id) ?? (this.#possibleOutputs.has(this.number(signal)) ? undefined : 0);
-  }
   number(connection: Connection): number {
     if (typeof connection === 'number') return connection;
     const address = this.source.byId.get(connection.id);
@@ -211,15 +210,5 @@ export class CaseDocument {
     const number = this.identifiers(address.collection)[address.index];
     if (typeof number !== 'number') throw new Error('Connections must target a bus or signal.');
     return number;
-  }
-  #indexConnections(row: ElementRecord): void {
-    const definitions = this.ports(targetOf(row));
-    for (const [name, port] of Object.entries(portsOf(row))) {
-      if (!definitions[name] && row.ref.collection === 'devices' && !this.models.get(String(row.value.class)) &&
-          (typeof port === 'number' || port.collection === 'signals')) this.#possibleOutputs.add(this.number(port));
-      if (typeof port === 'number') continue;
-      if (port.collection === 'signals' && definitions[name]?.direction === 'out')
-        this.#signalOutputs.set(port.id, (this.#signalOutputs.get(port.id) ?? 0) + 1);
-    }
   }
 }

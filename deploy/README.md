@@ -18,7 +18,7 @@ flowchart TD
 
 ## Local builds
 
-- `pnpm build:web` builds the static site in `app/dist/static`. Run `pnpm smoke:wasm` to check it.
+- `pnpm build` builds the site in `app/dist`.
 
 ## Publishing
 

@@ -6,17 +6,10 @@ import { version, buildId } from '../../app/version.ts';
 
 // Run once on the main build and again on the downloaded artifacts before promotion.
 export function manifest(directory: string, site: string, revision: string) {
-  const digest = (name: string) => hash('sha256', readFileSync(join(directory, name)));
   const html = readFileSync(join(site, 'index.html'), 'utf8');
   assert.match(revision, /^[0-9a-f]{40}$/);
   assert.ok(html.includes(`<meta name="gridkit-build" content="${buildId(revision)}"`), 'Wrong web build');
-  const { solver } = JSON.parse(readFileSync(join(site, 'config.json'), 'utf8'));
-  const engine = /^engines\/gridkit\/([0-9a-f]{64})\/DynamicSimulation\.mjs$/.exec(solver);
-  assert.ok(engine, 'Missing GridKit image digest');
-  return {
-    version, revision,
-    web: { sha256: digest('gridkit-web.zip'), wasm: 'sha256:' + engine[1] },
-  };
+  return { version, revision, web: { sha256: hash('sha256', readFileSync(join(directory, 'gridkit-web.zip'))) } };
 }
 
 if (import.meta.main) {

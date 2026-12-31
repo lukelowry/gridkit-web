@@ -183,7 +183,7 @@
     position: fixed; inset: calc(var(--safe-top) + var(--workspace-header-height)) auto 0 0; margin: 0; border: 0;
     inline-size: calc(15rem + var(--safe-left)); max-inline-size: calc(100vw - var(--spacing-touch-h)); block-size: auto;
     padding: var(--spacing-sm) var(--spacing-xs) calc(var(--spacing-sm) + var(--safe-bottom)) calc(var(--spacing-xs) + var(--safe-left));
-    overflow: auto; overscroll-behavior: contain; background: var(--color-primary); color: var(--color-on-primary); box-shadow: var(--shadow-overlay);
+    overflow: auto; overscroll-behavior: contain; background: var(--color-chrome); color: var(--color-on-primary); box-shadow: var(--shadow-overlay);
   }
   .sidebar:not(:popover-open) { pointer-events: none; }
   .sidebar > [role="menu"] { display: flex; flex-direction: column; min-block-size: 100%; }

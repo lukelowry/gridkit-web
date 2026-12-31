@@ -28,9 +28,9 @@ it('passes each step as the page shows it or its button is pressed, and keeps th
   study.update({ ...study.value, events: [{ type: 'out_of_service', time: 1, device: 'line' }] }); flushSync();
   expect(guide.current!.at).toBe(0);
   study.addEvent('fault_on'); flushSync();
-  expect(guide.current).toMatchObject({ at: 1, step: { path: ['Run simulation'] } });
+  expect(guide.current).toMatchObject({ at: 1, step: { path: ['Dock', 'Config', 'Run'] } });
   pass();
-  expect(guide.current).toMatchObject({ at: 2, step: { path: ['Dock', 'Results', 'Plot signal', 'Bus', 'Vm'] }, button: undefined });
+  expect(guide.current).toMatchObject({ at: 2, step: { path: ['Dock', 'Results', 'Y', 'Bus', 'Vm'] }, button: undefined });
   pass();
   expect(guide.current).toMatchObject({ at: 3, step: { path: ['Dock', 'Results', 'Vm'] }, button: 'Done' });
   expect(guide.finished).toBeNull();
@@ -64,6 +64,17 @@ it('offers the next tutorial not yet finished after the one finished, and none o
   expect(guide.finished).toBeNull();
   expect(guide.completed.size).toBe(tutorials.length);
   expect(start({ host: testHost({ 'gridkit.tutorials': '{' }) }).guide.completed.size).toBe(0);
+});
+
+it('says to hold a finger where the pointer is one, and to right-click elsewhere', async () => {
+  for (const [touch, text] of [[true, 'Hold a finger on the selected bus.'], [false, 'Right-click the selected bus.']] as const) {
+    const { app, guide } = start({ host: { ...testHost(), media: () => ({ current: touch }) } });
+    await app.openCase({ files: [smallCase()] });
+    await guide.start(named('bus')); flushSync();
+    expect(guide.current!.text).toBe('Select a bus on the map.');
+    guide.pass(guide.current!.step); flushSync();
+    expect(guide.current!.text).toBe(text);
+  }
 });
 
 it('is opening while it reads the library, and says so where that lacks its case', async () => {

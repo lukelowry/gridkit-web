@@ -12,7 +12,7 @@
   {@const id = fieldId(key)}
   <div class="property-row">
     <label for={id}>{label}{#if unit}<span class="field-unit" id={id + '-unit'}>{unit}</span>{/if}</label>
-    <div class="property-control property-field">
+    <div class="property-control">
       <NumberField {study} field={key} {label} {step} {min} {max} describedby={unit ? id + '-unit' : undefined} />
     </div>
   </div>
@@ -21,6 +21,6 @@
 <style>
   /* A narrow dock shares its width evenly, so labels keep to a line or two. */
   @container settings (max-width: 23rem) {
-    .property-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-sm); }
+    .property-row { --property-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--spacing-sm); }
   }
 </style>

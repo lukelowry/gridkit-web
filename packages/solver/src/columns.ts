@@ -5,7 +5,7 @@ import { Frequency } from './frequency.js';
 import { RowStore, type Blocks } from './rows.js';
 
 /** Rows read of a run: their times, then their values, time-major. NaN is a gap. */
-export interface Samples { readonly times: Float64Array; readonly values: Float64Array }
+interface Samples { readonly times: Float64Array; readonly values: Float64Array }
 const samples = (data: Float64Array, count: number): Samples => ({ times: data.subarray(0, count), values: data.subarray(count) });
 
 /** What the frequencies read beside the run: the case's own, and the times of its events. */

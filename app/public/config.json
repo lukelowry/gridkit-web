@@ -1,4 +1,3 @@
 {
-  "library": "https://library.gridkit.us/",
-  "solver": "engines/gridkit/DynamicSimulation.mjs"
+  "library": "https://library.gridkit.us/"
 }

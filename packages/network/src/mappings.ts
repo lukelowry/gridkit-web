@@ -1,13 +1,16 @@
 import { measureOf, sampledField, sampledName, signalsOf, type OpenState } from 'case';
 import { nominalVoltage, outputIds, type CaseDocument, type FieldInfo, type Partition } from 'formats';
-import { defaultMapping, type Mapping } from 'mapping';
+import { defaultMapping, mappingSchema, type Mapping } from 'mapping';
+import * as z from 'zod';
 import type { NetworkSettings } from './fields.js';
-import { marks, type Mark } from './marks.js';
+import { markNames, marks, type Mark } from './marks.js';
 import { partitioned, partitionFields } from './partition.js';
 import { colorOf, isSignal, type NetworkProperty } from './properties.js';
 
 /** A case's own mappings, by mark and by the path of the property. */
 export type Mappings = { readonly [M in Mark]?: Readonly<Record<string, Mapping>> };
+/** Those as they are kept. */
+export const mappingsSchema: z.ZodType<Mappings> = z.partialRecord(z.enum(markNames), z.record(z.string(), mappingSchema));
 /** The signals each mark can read, by ID: of the case, of the state and partition open with it, and of any run. */
 export type Signals = Readonly<Record<Mark, ReadonlyMap<string, FieldInfo>>>;
 /** What the marks are mapped by: a case's own mappings over what each property inherits. */

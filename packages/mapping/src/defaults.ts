@@ -9,7 +9,7 @@ import { categoryMap } from './palettes.js';
 /** What stands for the buses more than one partition holds, which have no single one's hue. */
 export const shared = 'External';
 const colors = ['#2685d3', '#e37832', '#009e85', '#9662ce', '#c34473', '#b49a22', '#38aacc', '#8a6742'];
-export const partitionColor = (label: string, index: number) => label === shared ? '#788493' : colors[index] ?? categoryColor(index);
+const partitionColor = (label: string, index: number) => label === shared ? '#788493' : colors[index] ?? categoryColor(index);
 
 /** Whether `mapping` reads which way its signal goes from none. */
 export const signed = ({ field, magnitude }: Scaled) => !magnitude && deviates(outputMeasure(field));

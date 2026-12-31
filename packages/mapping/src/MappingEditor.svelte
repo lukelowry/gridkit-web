@@ -15,12 +15,12 @@
   import { pinned, signed } from './defaults.js';
   import type { Mapping, Scaled } from './mapping.js';
   import { categorical, categoryMap, categoryNames, paletteCss, paletteLabel, type Look, type Palette } from './palettes.js';
-  import type { AutoExtent, MappingRow } from './rows.js';
+  import type { AutoExtent, EditedMapping } from './rows.js';
 
-  let { row, mapping, look }: { row: MappingRow; mapping: Scaled | Extract<Mapping, { kind: 'series' }>; look: Look } = $props();
+  let { row, mapping, look }: { row: EditedMapping; mapping: Scaled | Extract<Mapping, { kind: 'series' }>; look: Look } = $props();
   const id = $props.id(), life = new AbortController();
   onDestroy(() => life.abort());
-  const { property, unit } = $derived(row), axis = $derived(row.property.path === 'x');
+  const { property, unit } = $derived(row);
   /** What reads a signal; null where each series has a color of its own. */
   const scaled = $derived(mapping.kind === 'series' ? null : mapping), series = $derived(!scaled);
   const palette = $derived(mapping.kind === 'scale' ? null : mapping.palette);
@@ -124,7 +124,7 @@
       {/snippet}
     </Popover>
   </MappingField>
-{:else if curve && !palette && !axis}
+{:else if curve && !palette}
   {@const [low, high] = outputExtent(curve)}
   <MappingField label="Range">
     <RangeFields range={[low * factor, high * factor]} unit={suffix} min={property.limit ? 0 : undefined} max={percent ? 100 : undefined}
@@ -153,20 +153,18 @@
     {/if}
     {#if issue}<span role="alert">{issue}</span>{/if}
   </MappingField>
-  {#if !axis}
-    {@const interpolation = curve.interpolation === 'pchip' ? 'Smooth' : 'Linear'}
-    <MappingField label="Curve">
-      <button type="button" class="c-select opens" aria-label={'Curve: ' + interpolation} aria-haspopup="dialog" onclick={() => { editing = true; }}>
-        <span>{interpolation}</span>
-        <svg class="swatch" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
-          <path d={curvePath(curve, extentOf(curve), palette ? [0, 1] : outputsOf(curve, property.range))} />
-        </svg>
-      </button>
-    </MappingField>
-    {#if editing}
-      <CurveDialog {row} {curve} {extent} {suffix} percent={percent || !!palette} gradient={palette ? paletteCss(palette, look, 'to top') : undefined}
-        onclose={close} onchange={bend} />
-    {/if}
+  {@const interpolation = curve.interpolation === 'pchip' ? 'Smooth' : 'Linear'}
+  <MappingField label="Curve">
+    <button type="button" class="c-select opens" aria-label={'Curve: ' + interpolation} aria-haspopup="dialog" onclick={() => { editing = true; }}>
+      <span>{interpolation}</span>
+      <svg class="swatch" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <path d={curvePath(curve, extentOf(curve), palette ? [0, 1] : outputsOf(curve, property.range))} />
+      </svg>
+    </button>
+  </MappingField>
+  {#if editing}
+    <CurveDialog {row} {curve} {extent} {suffix} percent={percent || !!palette} gradient={palette ? paletteCss(palette, look, 'to top') : undefined}
+      onclose={close} onchange={bend} />
   {/if}
 {/if}
 

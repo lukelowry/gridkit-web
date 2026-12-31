@@ -10,5 +10,6 @@ export const page: Host = {
   save: downloadBlob,
   // The browser may refuse storage altogether: it is asked only as something is read or kept.
   storage: { getItem: key => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) },
+  history: window.history,
   media: query => new MediaQuery(query),
 };

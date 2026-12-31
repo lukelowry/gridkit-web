@@ -8,7 +8,7 @@ export interface ElementRef<C extends Collection = Collection> { readonly collec
 export interface ElementTarget { readonly collection: Collection; readonly class?: string }
 
 export type Connection = ElementRef | number;
-export interface ConnectedDevice {
+interface ConnectedDevice {
   readonly class: string;
   readonly id: string;
   readonly ports: Readonly<Record<string, Connection>>;
@@ -55,12 +55,12 @@ export const portsOf = (row: ElementRecord): Readonly<Record<string, Connection>
   row.ref.collection === 'signals' ? {} : row.value.ports as Readonly<Record<string, Connection>>;
 
 /** A bus's name and number, as titles, tags, and announcements name it; a bus named only by its number reads as one. */
-export function busName(row: ElementRecord): string {
+function busName(row: ElementRecord): string {
   const name = typeof row.value.name === 'string' ? row.value.name.trim() : '';
   return name && name !== String(row.value.number) ? `${name} (${row.value.number})` : `Bus ${row.value.number}`;
 }
 
-export function busDisplayLabel(row: ElementRecord): string {
+function busDisplayLabel(row: ElementRecord): string {
   const model = row.classLabel;
   return `${busName(row)}${model && row.value.class !== 'Bus' ? `\n${model}` : ''}`;
 }
@@ -76,20 +76,4 @@ export function fieldReader(id: string): (row: ElementRecord) => unknown {
     return row => row.placement[space as Space]?.[index];
   }
   return row => row.value[id];
-}
-
-/** Canonical field paths. Reading values is separate from discovering metadata. */
-export function elementFields(row: ElementRecord): Record<string, unknown> {
-  const result: Record<string, unknown> = { uuid: row.ref.id }, value: Record<string, unknown> = row.value;
-  for (const key of ['number', 'id', 'signal_id', 'class', 'name']) if (value[key] !== undefined) result[key] = value[key];
-  if (row.ref.collection === 'buses') result.displayLabel = busDisplayLabel(row);
-  for (const group of ['ports', 'params']) {
-    const fields = record(value[group]);
-    if (fields) for (const key in fields) result[`${group}.${key}`] = fields[key];
-  }
-  for (const [space, point] of Object.entries(row.placement)) if (point) {
-    const axes = space === 'geographic' ? ['longitude', 'latitude'] : ['x', 'y'];
-    axes.forEach((axis, index) => { result[`placement.${space}.${axis}`] = point[index]; });
-  }
-  return result;
 }

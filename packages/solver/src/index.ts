@@ -5,13 +5,14 @@ export { serveRun } from './serve.js';
 export { memoryStorage } from './storage.js';
 
 // A solver, as the page holds it.
+export { clearStorage } from './storage.js';
 export { isTerminal, workerSolver } from './run.js';
 export type { Run, RunTiles, RunUpdate, Solver } from './run.js';
 export type { TimeRange } from './rows.js';
 export type { Plan, TileLimits } from './tiles.js';
-export { affine, referenceRow } from './measure.js';
+export { referenceRow } from './measure.js';
 export type { Basis, Extent, ExtentQuery, RowOf } from './measure.js';
 
 // What a run records, and what is derived of it.
-export { blocksOf, columnCount, recordingFits, type Block } from './fields.js';
+export { blocksOf, columnCount, recordingBytes, recordingFits, type Block } from './fields.js';
 export { derivedOutput, derivedOutputs, frequencyOffset, recordedField, type Derived } from './derived.js';

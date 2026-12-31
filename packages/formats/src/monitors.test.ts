@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { emptyCase, testDocument, testState } from '../test/inputs.js';
-import { monitorClasses, monitoredOutputs, monitorsOf, recordableOutputs } from './monitors.js';
+import { monitorClasses, monitorsOf, recordableOutputs } from './monitors.js';
 import { parseCase } from '../test/files.js';
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { testModels } from '../test/models.js';
-import { stateFields, targetKey } from 'formats';
+import { stateFields } from 'formats';
 import { Models, modelsSchema } from './models.js';
 
 const loadCase = (name: string) => parseCase(readFileSync(new URL(`../../../library/cases/${name}/${name}.case.json`, import.meta.url), 'utf8'));
@@ -25,19 +25,11 @@ it('selects every bus class under Bus, as GridKit does', () => {
   ] }, testModels);
   expect(monitorsOf(document, [])).toEqual({ Bus: { '*': ['Va', 'Vm'] } });
   const mixed = monitorsOf(document, [{ collection: 'buses', class: 'BusInfinite', output: 'Vr' }]);
-  expect(mixed.Bus).toEqual({ '*': ['Va', 'Vm'], '2': ['Va', 'Vm', 'Vr'] });
-  expect(monitorClasses(document, [], mixed).columns).toBe(5);
+  expect(mixed.Bus).toEqual({ '*': ['Va', 'Vm', 'Vr'] });
+  expect(monitorClasses(document, [], mixed).columns).toBe(6);
 });
 
-it('derives the defaults from model outputs without inspecting each device', () => {
-  const document = testDocument(ieee39, testModels);
-  const outputs = monitoredOutputs(document);
-  expect(outputs.get(targetKey({ collection: 'buses' }))).toEqual(new Set(['Va', 'Vm']));
-  expect(outputs.get(targetKey({ collection: 'devices', class: 'Branch' }))).toEqual(new Set());
-  expect(outputs.get(targetKey({ collection: 'devices', class: 'Genrou' }))).toEqual(new Set(['omega']));
-});
-
-it('records what the views read of the elements they name, and only outputs their models have', () => {
+it('records what is mapped of the elements they name, and only outputs their models have', () => {
   const document = testDocument(ieee39, testModels);
   const selection = monitorsOf(document,
     [{ collection: 'devices', class: 'Branch', output: 'p1' }, { collection: 'devices', class: 'Branch', output: 'nothing' }]);
@@ -51,7 +43,10 @@ it('records what the views read of the elements they name, and only outputs thei
 it('respects explicit solver selections, exclusions and case-sensitive variable names', () => {
   const document = testDocument(ieee39, testModels);
   const selection = { Bus: { '*': ['Vr'], '1': [], '2': ['Vi'] } };
-  expect(monitorsOf(document, [{ collection: 'devices', output: 'omega' }], selection)).toEqual(selection);
+  expect(monitorsOf(document, [], selection)).toEqual(selection);
+  // What is mapped is recorded all the same, of every element.
+  expect(monitorsOf(document, [{ collection: 'devices', class: 'Genrou', output: 'omega' }, { collection: 'buses', output: 'Vm' }], selection))
+    .toEqual({ Bus: { '*': ['Vm', 'Vr'], '1': ['Vm'], '2': ['Vi', 'Vm'] }, Genrou: { '*': ['omega'] } });
   const { columns, groups } = monitorClasses(document, [], selection);
   expect(columns).toBe(ieee39.buses.length - 1);
   expect(groups[0]!.variables.flatMap(({ name, checked }) => checked ? [[name, checked]] : [])).toEqual([['Vr', 'mixed'], ['Vi', 'mixed']]);
@@ -68,7 +63,9 @@ it('offers every monitor in the case and edits class settings without losing per
   expect(classes.find(c => c.scope === 'Genrou')!.variables.find(v => v.name === 'omega')?.checked).toBe(true);
   const branch = classes.find(c => c.scope === 'Branch')!;
   expect(branch.variables.map(v => v.name)).toEqual(testModels.get('Branch')!.monitors.map(v => v.name));
-  expect(branch.variables.find(v => v.name === 'p1')!.toggle!()).toEqual({ Bus: { '*': ['Va', 'Vm'] }, Genrou: { '*': ['omega'] } });
+  // One that is mapped stays, and a choice of another does not make it the solver file's own.
+  expect(branch.variables.find(v => v.name === 'p1')).toMatchObject({ checked: true, wanted: true, toggle: undefined });
+  expect(branch.variables.find(v => v.name === 'q1')!.toggle!()).toEqual({ Bus: { '*': ['Va', 'Vm'] }, Genrou: { '*': ['omega'] }, Branch: { '*': ['q1'] } });
 
   const selected = { Bus: { '*': ['Vm'], '1': ['Va'], '2': [] }, Other: { '*': ['unknown'] } };
   const voltage = choices(selected)[0]!.variables.find(v => v.name === 'Vm')!;
@@ -78,7 +75,8 @@ it('offers every monitor in the case and edits class settings without losing per
   expect(selected.Bus['1']).toEqual(['Va']);
   const off = choices(all)[0]!.variables.find(v => v.name === 'Vm')!.toggle!();
   expect(off).toEqual({ ...selected, Bus: { '1': ['Va'], '2': [] } });
-  expect(monitorClasses(document, wanted, off).columns).toBe(1);
+  expect(monitorClasses(document, [], off).columns).toBe(1);
+  expect(monitorClasses(document, wanted, off).columns).toBe(1 + document.count({ collection: 'devices', class: 'Branch' }));
   const invalid = monitorClasses(document, [], { Bus: { '*': 'Vm' } });
   expect(invalid.selection).toBeUndefined();
   const magnitude = invalid.groups[0]!.variables.find(v => v.name === 'Vm');
@@ -114,7 +112,6 @@ it('reads the fields, native connections and recording of a newly declared devic
   expect(record.value.ports).toEqual({ terminal: document.find('buses', 1), drive: document.find('signals', 2), result: signal });
   expect(document.ports(target).drive?.direction).toBe('in');
   expect(document.ports(target).result?.direction).toBe('out');
-  expect(document.signalOutputCount(signal)).toBe(1);
   expect(document.fields(target).find(field => field.id === 'params.gain')).toMatchObject({ label: 'Input gain', kind: 'number', unit: 'V/A' });
   const state = await testState({ header: {}, devices: { probe: { offset: 0.25 } } }, owner);
   expect(stateFields(document, state, target)).toMatchObject([{ id: 'state.offset', label: 'Starting offset', kind: 'number', unit: 'V' }]);

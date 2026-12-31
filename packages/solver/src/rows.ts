@@ -7,6 +7,7 @@ declare global {
   interface FileSystemSyncAccessHandle {
     read(into: Uint8Array, options: { at: number }): number;
     write(from: Uint8Array, options: { at: number }): number;
+    truncate(size: number): void;
     close(): void;
   }
   interface FileSystemFileHandle { createSyncAccessHandle(): Promise<FileSystemSyncAccessHandle> }
@@ -16,6 +17,8 @@ declare global {
 export interface Blocks {
   read(into: Uint8Array, at: number): number;
   write(from: Uint8Array, at: number): number;
+  /** Refuses, before any is written, more bytes than it can hold. */
+  reserve(bytes: number): void;
 }
 
 /** One committed revision: readers take it, and the writer replaces it once its rows are written. */

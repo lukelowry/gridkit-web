@@ -2,15 +2,16 @@ import config from '../public/config.json' with { type: 'json' };
 import { readFile } from 'node:fs/promises';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import fixture from 'formats/test/small.case.json' with { type: 'json' };
+import { engineFile } from './fixtures/completed-run.js';
 import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
-import { addCurvePoint, smoothCurve, closeDialog, closeDock, openCurve, caseCommand, dockCommand, dockOptions, inputMenu, json, mappingMenu, mappingPicker, mappingRow, openDock, openFiles, closeMappings, editMapping, showSection, showTable } from './app.js';
+import { addCurvePoint, smoothCurve, closeDialog, closeDock, openCurve, caseCommand, dockCommand, inputMenu, json, mappingMenu, mappingPicker, mappingRow, openDock, openFiles, closeMappings, editMapping, reload, showSection, showTable } from './app.js';
 
 async function openCase(page: Page, value: { readonly header: { readonly case_name: string }; readonly [key: string]: unknown } = fixture) {
   await openFiles(page, json('example.case.msgpack', value));
   await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false');
   await showCaseInfo(page);
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(value.header.case_name);
-  await navigate(page, 'Model');
+  await navigate(page, 'Parameters');
 }
 
 async function showCaseInfo(page: Page) {
@@ -20,7 +21,7 @@ async function showCaseInfo(page: Page) {
 }
 
 async function selectClass(page: Page, key: string) {
-  await page.getByRole('button', { name: 'Filter by class', exact: true }).click();
+  await page.getByRole('button', { name: /^Filter by class: / }).click();
   const name = key ? JSON.parse(key)[1] as string : 'All classes';
   await page.getByRole('dialog', { name: 'Filter by class', exact: true }).getByRole('button', { name, exact: true }).click();
 }
@@ -30,17 +31,16 @@ async function navigate(page: Page, section: string) {
   const close = page.getByRole('button', { name: 'Close case information', exact: true });
   if (await close.isVisible()) await close.click();
   if (['Buses', 'Devices', 'Signals'].includes(section)) {
-    await showTable(page, 'Model');
+    await showTable(page, 'Parameters');
     const key = section === 'Buses' ? JSON.stringify(['buses', 'Bus']) : section === 'Signals' ? JSON.stringify(['signals', 'Signal']) : '';
     await selectClass(page, key);
-  } else await showTable(page, section as 'Model' | 'State');
+  } else await showTable(page, section as 'Parameters' | 'State');
 }
 
-async function downloadCase(page: Page, unfinished = false) {
+async function downloadCase(page: Page) {
   await showCaseInfo(page);
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download case', exact: true }).click();
-  if (unfinished) await page.getByRole('button', { name: 'Download unfinished case', exact: true }).click();
   const file = await downloading;
   return file;
 }
@@ -48,12 +48,14 @@ async function downloadCase(page: Page, unfinished = false) {
 test.beforeEach(async ({ page }) => {
   page.on('dialog', dialog => dialog.accept());
   await page.route('https://library.gridkit.us/index.json', route => route.fulfill({ json: { files: [] } }));
+  // Without GridKit's manifest the app labels a case itself, the same whatever a release says.
+  await page.route(engineFile('component-manifest.json'), route => route.fulfill({ status: 404 }));
 });
 
 test('empty cases can be inspected without authoring controls', async ({ page }) => {
   await page.goto('./');
   await openCase(page, emptyFixture);
-  await expect(page.getByText('No network elements.', { exact: true })).toBeVisible();
+  await expect(page.getByText('No network elements', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add model', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Delete selected element', exact: true })).toHaveCount(0);
   await expect(page.getByRole('grid', { name: 'All classes', exact: true })).toBeVisible();
@@ -81,7 +83,8 @@ test('table defaults to Bus with its controls above it and read-only element pro
   await page.goto('./');
   await openCase(page);
   const panel = page.getByRole('region', { name: 'Model', exact: true });
-  await expect(panel.getByRole('button', { name: 'Filter by class', exact: true })).toHaveAccessibleDescription('Bus');
+  await expect(panel.getByRole('button', { name: 'Filter by class: Bus', exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'State', exact: true })).toBeEnabled();
   await expect(panel.getByRole('button', { name: 'Columns', exact: true })).toBeVisible();
   const search = panel.getByRole('searchbox', { name: 'Search elements' });
   await search.fill('North');
@@ -136,12 +139,33 @@ test('columns reorder by grip and keyboard and toggle visibility independently',
   await expect(trigger).toBeFocused();
 });
 
+test('Tab reaches the rows, one head and its width, and the arrow keys the other heads', async ({ page }) => {
+  await page.goto('./');
+  await openCase(page);
+  const grid = page.getByRole('grid', { name: 'Bus', exact: true }), head = (name: string) => grid.getByRole('button', { name: 'Sort by ' + name, exact: true });
+  await grid.focus();
+  await page.keyboard.press('Tab');
+  await expect(head('ID')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(head('Name')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(grid.getByRole('separator', { name: 'Resize Name column' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  expect(await grid.evaluate(grid => grid.contains(document.activeElement))).toBe(false);
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(head('Name')).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(head('ID')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(grid.locator('[data-column="id"]')).toHaveAttribute('aria-sort', 'ascending');
+});
+
 test('column widths preview, cancel and persist independently of sorting and selection', async ({ page }) => {
   await page.goto('./');
   await openCase(page);
-  await selectClass(page, '');
-  const grid = page.getByRole('grid', { name: 'All classes' });
-  const header = grid.locator('[role="columnheader"][data-column="class"]');
+  const grid = page.getByRole('grid', { name: 'Bus', exact: true });
+  const header = grid.locator('[role="columnheader"][data-column="name"]');
   const handle = header.getByRole('separator');
   await header.getByRole('button').click();
   await grid.getByRole('gridcell', { name: 'North', exact: true }).click();
@@ -179,7 +203,7 @@ test('column widths preview, cancel and persist independently of sorting and sel
   await navigate(page, 'State');
   await expect(selected).toContainText('North');
   await expect(handle).toHaveAttribute('aria-valuenow', String(width));
-  await navigate(page, 'Model');
+  await navigate(page, 'Parameters');
   await expect(header).toHaveCSS('width', '283px');
   await page.getByRole('button', { name: 'Columns', exact: true }).click();
   const columns = page.getByRole('dialog', { name: 'Columns', exact: true });
@@ -189,7 +213,7 @@ test('column widths preview, cancel and persist independently of sorting and sel
   await expect(header).toHaveCSS('width', `${width}px`);
 });
 
-test('columns show all they hold, and the search stays beside its buttons on a small phone', async ({ page }) => {
+test('columns show all they hold, and the search what is typed, on a small phone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('./');
   await openCase(page);
@@ -199,12 +223,11 @@ test('columns show all they hold, and the search stays beside its buttons on a s
   for (const key of ['', JSON.stringify(['buses', 'Bus']), JSON.stringify(['devices', 'Branch'])]) {
     await selectClass(page, key);
     await expect(grid.getByRole('gridcell').first()).toBeVisible();
-    expect(await cut()).toEqual([]);
+    await expect.poll(cut).toEqual([]);
   }
   await search.fill('1');
   await expect(page.getByRole('region', { name: 'Model', exact: true }).getByText(/^\d+ match(es)?$/)).toBeVisible();
-  const middle = async (item: Locator) => { const { y, height } = (await item.boundingBox())!; return y + height / 2; };
-  expect(await middle(search)).toBeCloseTo(await middle(page.getByRole('button', { name: 'State', exact: true })), 0);
+  expect((await search.boundingBox())!.width).toBeGreaterThan(50);
 });
 
 test('the event picker resizes its pinned ID locally', async ({ page }) => {
@@ -248,6 +271,18 @@ function busSpan(network: Locator) {
 }
 
 const mapAsset = '**/assets/natural-earth-50m-*.pmtiles';
+/** The case in the open Atlantic, where all the map draws under it is water. */
+const offshore = { ...fixture, buses: fixture.buses.map(bus => ({ ...bus, extension: { ...bus.extension, longitude: bus.extension.longitude + 40 } })) };
+/** Whether `network` draws a case offshore over water, as it does once its map is there. */
+const overWater = (network: Locator) => network.evaluate((canvas: HTMLCanvasElement) => {
+  const context = document.createElement('canvas').getContext('2d')!;
+  context.fillStyle = getComputedStyle(canvas).getPropertyValue('--color-graph-water');
+  context.fillRect(0, 0, 1, 1);
+  const water = context.getImageData(0, 0, 1, 1).data, { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+  let covered = 0;
+  for (let i = 0; i < data.length; i += 4) if ([0, 1, 2].every(channel => Math.abs(data[i + channel]! - water[channel]!) <= 2)) covered++;
+  return covered > data.length / 8;
+});
 
 test('moving a dense network keeps the ocean visible without flashing an alert', async ({ page, isMobile }) => {
   // Place the network in the Atlantic so the water behind the buses is unambiguous.
@@ -262,7 +297,10 @@ test('moving a dense network keeps the ocean visible without flashing an alert',
   await openCase(page, { ...fixture, buses, devices: [] });
   await closeDock(page);
   const network = page.getByLabel('Network view');
-  await expect(page.getByText('Made with Natural Earth')).toBeVisible();
+  await expect.poll(() => network.evaluate((canvas: HTMLCanvasElement) => {
+    const [red, green, blue] = canvas.getContext('2d')!.getImageData(canvas.width / 2, 4, 1, 1).data;
+    return red! < 10 && green! > 245 && blue! > 245;
+  })).toBe(true);
   await expect(network).toHaveAttribute('data-ready', 'true');
   await network.hover();
 
@@ -310,16 +348,17 @@ test('a slow map does not delay the network or its export preview', async ({ pag
   await page.goto('./');
   const network = page.getByLabel('Network view');
   try {
-    await openCase(page);
+    await openCase(page, offshore);
     await closeDock(page);
     expect((await requested).headers().range).toBeUndefined();
     await expect(network).toHaveAttribute('data-ready', 'true');
     expect(await busSpan(network)).toBeGreaterThan(0.4);
+    expect(await overWater(network)).toBe(false);
     await caseCommand(page, 'Export');
     await expect(page.getByRole('img', { name: 'The picture as it will be saved' })).toBeVisible();
     await page.keyboard.press('Escape');
   } finally { release(); }
-  await expect(page.getByText('Made with Natural Earth')).toBeVisible();
+  await expect.poll(() => overWater(network)).toBe(true);
   await expect(network).toHaveAttribute('data-ready', 'true');
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
@@ -328,39 +367,49 @@ test('a missing map stays silent and the next case opened can recover', async ({
   const skipped = page.waitForEvent('console', message => message.type() === 'debug' && message.text().includes('Map background skipped'));
   await page.route(mapAsset, route => route.fulfill({ status: 404 }));
   await page.goto('./');
-  await openCase(page);
+  const network = page.getByLabel('Network view');
+  await openCase(page, offshore);
   await closeDock(page);
   await skipped;
-  await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
+  await expect(network).toHaveAttribute('data-ready', 'true');
   await page.getByRole('button', { name: /^Case menu, / }).click();
   await expect(page.getByRole('menuitem', { name: 'Export', exact: true })).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(page.getByText('Made with Natural Earth')).toHaveCount(0);
+  expect(await overWater(network)).toBe(false);
   await caseCommand(page, 'Close case');
   await page.unroute(mapAsset);
-  await openCase(page);
-  await expect(page.getByText('Made with Natural Earth')).toBeVisible();
+  await openCase(page, offshore);
+  await closeDock(page);
+  await expect.poll(() => overWater(network)).toBe(true);
 });
 
 test('a renderer can add an HTTPS map without changing the library', async ({ page }) => {
   const url = 'https://tiles.example.org/region.pmtiles';
-  const geography = { region: { url, label: 'Region', attribution: 'Region map', lines: ['rivers'] } };
+  const geography = { region: { url, label: 'Region', lines: ['rivers'] } };
   await page.route('**/config.json', route => route.fulfill({ json: {
     ...config, library: null, renderer: { geography, preferences: { geography: 'region' } },
   } }));
   const body = await readFile(new URL('../../packages/network/src/natural-earth-50m.pmtiles', import.meta.url));
-  await page.route(url, route => route.fulfill({ body, headers: { 'Access-Control-Allow-Origin': '*' } }));
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(url, async route => { await held; await route.fulfill({ body, headers: { 'Access-Control-Allow-Origin': '*' } }); });
   await page.goto('./');
+  const network = page.getByLabel('Network view'), picture = () => network.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
   await openCase(page);
   await closeDock(page);
-  await expect(page.getByText('Region map')).toBeVisible();
+  await expect(network).toHaveAttribute('data-ready', 'true');
+  let still = '';
+  await expect.poll(async () => { const last = still; still = await picture(); return still === last; }).toBe(true);
+  release();
+  // The case lies on the Mississippi.
+  await expect.poll(async () => await picture() !== still).toBe(true);
   await caseCommand(page, 'Settings');
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await showSection(dialog, 'Network');
   await expect(dialog.getByRole('combobox', { name: 'Network Layers Geography' })).toHaveValue('region');
   await expect(dialog.getByRole('checkbox', { name: 'Network Layers Ocean' })).toBeDisabled();
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Close settings', exact: true }).click();
   await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
@@ -377,9 +426,9 @@ test('one map archive serves multiple cases without a library', async ({ page })
   await expect(page.getByLabel('Network view')).toHaveAttribute('aria-busy', 'false');
   for (const name of ['First', 'Second']) {
     await caseCommand(page, 'Close case');
-    await openCase(page, { ...fixture, header: { ...fixture.header, case_name: name } });
+    await openCase(page, { ...offshore, header: { ...fixture.header, case_name: name } });
     await closeDock(page);
-    await expect(page.getByText('Made with Natural Earth')).toBeVisible();
+    await expect.poll(() => overWater(page.getByLabel('Network view'))).toBe(true);
     await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
     expect(requests).toBe(1);
   }
@@ -389,7 +438,7 @@ test('renderer selection and table selection', async ({ page }) => {
   const failures: string[] = [];
   page.on('pageerror', error => failures.push(error.message));
   await page.goto('./');
-  await openCase(page);
+  await openCase(page, offshore);
   await closeDock(page);
   await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
   // A pixel-clamped unit radius must not inflate the first geographic fit to several degrees.
@@ -403,8 +452,8 @@ test('renderer selection and table selection', async ({ page }) => {
     await caseCommand(page, 'Settings');
     await showSection(dialog, 'Network');
   };
-  const apply = async () => {
-    await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+  const close = async () => {
+    await dialog.getByRole('button', { name: 'Close settings', exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
   };
@@ -412,25 +461,23 @@ test('renderer selection and table selection', async ({ page }) => {
   await expect(projection).toBeInViewport();
   await expect(projection).toHaveValue('flat');
   await expect(geography).toHaveValue('states');
-  await projection.selectOption('tilt');
-  await geography.selectOption('none');
-  await expect(ocean).toBeDisabled();
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await edit();
-  await expect(projection).toHaveValue('flat');
-  await expect(geography).toHaveValue('states');
   await projection.selectOption('globe');
   await geography.selectOption('none');
-  await apply();
-  await expect(page.getByText('Made with Natural Earth')).toHaveCount(0);
+  await expect(ocean).toBeDisabled();
+  await close();
+  const water = () => overWater(page.getByLabel('Network view'));
+  await expect.poll(water).toBe(false);
   await edit();
   await expect(projection).toHaveValue('globe');
   await dialog.getByRole('button', { name: 'Reset Network Layers Projection', exact: true }).click();
   await expect(projection).toHaveValue('flat');
   await geography.selectOption('countries');
+  await close();
+  await expect.poll(water).toBe(true);
+  await edit();
   await ocean.uncheck();
-  await apply();
-  await expect(page.getByText('Made with Natural Earth')).toBeVisible();
+  await close();
+  await expect.poll(water).toBe(false);
   // What is mapped has a row beside what it reads. Every other property a signal maps to on the mark can be added.
   await expect(await mappingRow(page, 'Bus', 'Color')).toHaveText(/Color\s*kv/);
   const buses = await mappingPicker(page, 'Bus');
@@ -440,7 +487,7 @@ test('renderer selection and table selection', async ({ page }) => {
   await expect(buses).toBeHidden();
   await expect(page.getByRole('button', { name: 'Add new mapping, Bus' })).toBeFocused();
   await closeMappings(page);
-  await navigate(page, 'Model');
+  await navigate(page, 'Parameters');
   await page.getByRole('searchbox', { name: 'Search elements' }).fill('North');
   await page.getByRole('gridcell', { name: 'North', exact: true }).dblclick();
   await expect(page.getByLabel('Element name')).toHaveValue('North');
@@ -458,7 +505,7 @@ test('renderer selection and table selection', async ({ page }) => {
   await expect(ocean).toBeDisabled();
   await expect(projection.locator('option[value="globe"]')).toBeDisabled();
   await projection.selectOption('tilt');
-  await apply();
+  await close();
   expect(failures).toEqual([]);
 });
 
@@ -530,10 +577,8 @@ test('Settings retries a failed panel download without closing the case', async 
   await details.locator('summary').click();
   await expect(details.locator('p')).toBeVisible();
   const retry = dialog.getByRole('button', { name: 'Try again' });
-  const reload = dialog.getByRole('button', { name: 'Reload page' });
   await retry.click();
-  await expect(reload).toBeVisible();
-  await expect(dialog.getByText('Reloading closes the current case.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Reload page' })).toBeVisible();
   await page.unroute(chunk);
   await retry.click();
   await expect(dialog.getByRole('combobox', { name: 'Theme', exact: true })).toBeVisible();
@@ -541,7 +586,7 @@ test('Settings retries a failed panel download without closing the case', async 
   await expect(trigger).toBeFocused();
 });
 
-test('Settings opens once and commits the draft when storage is full', async ({ page }) => {
+test('Settings opens once, and applies what storage has no room for', async ({ page }) => {
   await page.goto('./');
   await openCase(page);
   let release!: () => void;
@@ -559,16 +604,16 @@ test('Settings opens once and commits the draft when storage is full', async ({ 
     await expect(page.locator('dialog[open]')).toHaveCount(1);
   } finally { release(); }
 
-  await modal.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark');
   await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); }; });
-  await modal.getByRole('button', { name: 'Apply', exact: true }).click();
+  await modal.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await modal.getByRole('button', { name: 'Close settings', exact: true }).click();
   await expect(modal).toHaveCount(0);
   await expect(trigger).toBeFocused();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(page.getByRole('alert').filter({ hasText: 'could not be saved' })).toBeVisible();
 });
 
-test('preferences draft, apply, reset, and persist', async ({ page }) => {
+test('preferences apply at once, reset, and persist', async ({ page }) => {
   const failures: string[] = [];
   page.on('pageerror', error => failures.push(error.message));
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
@@ -582,26 +627,20 @@ test('preferences draft, apply, reset, and persist', async ({ page }) => {
   const search = dialog.getByRole('searchbox', { name: 'Search settings' });
   for (const query of ['export', 'row density']) {
     await search.fill(query);
-    await expect(dialog.getByText('No settings found.')).toBeVisible();
+    await expect(dialog.getByText('No settings found', { exact: true })).toBeVisible();
   }
   await search.clear();
-  await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark');
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await caseCommand(page, 'Settings');
-  await expect(page.getByRole('combobox', { name: 'Theme', exact: true })).toHaveValue('system');
-  await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark');
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await caseCommand(page, 'Settings');
   await expect(page.getByRole('spinbutton', { name: 'Label limit', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Theme', exact: true })).toHaveValue('system');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await openCase(page);
+  await expect(dialog.getByRole('button', { name: /^(Apply|Cancel)$/ })).toHaveCount(0);
+  await reload(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
   await caseCommand(page, 'Settings');
   await page.getByRole('button', { name: 'Reset Theme', exact: true }).click();
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   expect(failures).toEqual([]);
 });
@@ -646,7 +685,7 @@ test('a stalled graphics download reports a failure and can be retried', async (
     expect(await header.boundingBox()).toEqual(bounds);
     await page.getByRole('button', { name: 'Try rendering again', exact: true }).click();
     await expect(page.getByRole('progressbar', { name: 'Loading network' })).toBeVisible();
-    await navigate(page, 'Model');
+    await navigate(page, 'Parameters');
     await expect(page.getByRole('grid', { name: 'Bus', exact: true })).toBeVisible();
   } finally { release(); }
 });
@@ -664,7 +703,10 @@ test('a phone-width layout keeps every control in view without sideways scrollin
   const view = (await page.getByRole('main').boundingBox())!;
   expect([view.x, view.width, view.y + view.height]).toEqual([0, 390, 844]);
   await expect(page.locator('.app-header').getByRole('button', { name: 'Download case', exact: true })).toHaveCount(0);
-  for (const name of ['Run simulation', 'Dock']) await expect(page.locator('.app-header').getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+  const dockButton = page.locator('.app-header').getByRole('button', { name: 'Dock', exact: true }), source = page.locator('.app-header').getByRole('link', { name: 'GitHub', exact: true });
+  for (const control of [dockButton, source]) await expect(control).toBeInViewport({ ratio: 1 });
+  await expect(source).toHaveAttribute('href', 'https://github.com/lukelowry/gridkit-web');
+  expect((await source.boundingBox())!.x).toBeLessThan((await dockButton.boundingBox())!.x);
   await showCaseInfo(page);
   await expect(page.getByRole('button', { name: 'Download case', exact: true })).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Discard case', exact: true })).toHaveCount(0);
@@ -692,7 +734,7 @@ test('a phone-width layout keeps every control in view without sideways scrollin
   await caseCommand(page, 'Tutorials');
   await page.getByRole('dialog', { name: 'Tutorials', exact: true }).getByRole('button', { name: 'Close tutorials', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
-  await navigate(page, 'Model');
+  await navigate(page, 'Parameters');
   await page.getByRole('gridcell', { name: 'North', exact: true }).dblclick();
   await expect(page.getByRole('dialog', { name: 'Bus 1' })).toBeVisible();
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true })).toBeInViewport();
@@ -733,7 +775,7 @@ test('context menus select what they open over and run its commands', async ({ p
   const grid = page.getByRole('grid', { name: 'Bus', exact: true }), north = grid.getByRole('gridcell', { name: 'North', exact: true });
   await north.click({ button: 'right' });
   await expect(menu).toHaveAccessibleName('Bus 1');
-  await expect(labels).toHaveText(['Simulate fault', 'More…', 'Show in State', 'Properties']);
+  await expect(labels).toHaveText(['Simulate fault', 'More…', 'Show state', 'Properties']);
   await expect(menu.getByRole('menuitem', { name: 'Simulate fault', exact: true })).toBeFocused();
   await expect(menu.getByRole('menuitem', { name: 'Delete', exact: true })).toHaveCount(0);
   await page.keyboard.press('ArrowUp');
@@ -761,8 +803,8 @@ test('context menus select what they open over and run its commands', async ({ p
     await network.click({ button: 'right', position: { x: box.width / 2 + 63, y: box.height / 2 - 77 } });
     await expect(menu).toHaveAccessibleName('Branch line-1', { timeout: 1000 });
   }).toPass({ timeout: 15000 });
-  await expect(labels).toHaveText(['Simulate line opening', 'More…', 'Show in Model', 'Show in State', 'Properties']);
-  await menu.getByRole('menuitem', { name: 'Show in Model' }).click();
+  await expect(labels).toHaveText(['Simulate line opening', 'More…', 'Show parameters', 'Show state', 'Properties']);
+  await menu.getByRole('menuitem', { name: 'Show parameters' }).click();
   await expect(branchGrid).toBeFocused();
   await expect(branchGrid.getByRole('row', { selected: true })).toContainText('line-1');
   await expect(search).toHaveValue('');
@@ -793,11 +835,9 @@ test('edited settings never prompt on reload or case close', async ({ page }) =>
   await page.getByRole('spinbutton', { name: 'Interaction Navigation Picking tolerance' }).fill('15');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.reload();
-  await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
-  await openCase(page);
+  await reload(page, { study: { tmax: 3 } });
   await openDock(page, 'Config');
-  await page.getByLabel('Duration', { exact: true }).fill('3');
+  await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('3');
   await caseCommand(page, 'Close case');
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open from library…' })).toBeFocused();
@@ -806,6 +846,36 @@ test('edited settings never prompt on reload or case close', async ({ page }) =>
   expect(await page.evaluate(() => {
     const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented;
   })).toBe(false);
+});
+
+test('a reload opens the case again with its state, solver file and mappings, until it is closed', async ({ page }) => {
+  const failures: string[] = [];
+  page.on('pageerror', error => failures.push(error.message));
+  await page.goto('./');
+  await openFiles(page, json('example.case.msgpack', fixture), json('example.state.msgpack', { header: {}, buses: { 1: { Vr: 1 } } }));
+  await (await openDock(page, 'Config')).getByLabel('Duration', { exact: true }).fill('3');
+  await page.getByRole('button', { name: 'Add bus fault', exact: true }).click();
+  await (await mappingMenu(page, 'Bus', 'Radius')).getByRole('menuitemradio', { name: 'number', exact: true }).click();
+  const radius = await editMapping(page, 'Bus', 'Radius'), curve = await openCurve(radius), point = curve.getByRole('button', { name: /^Point 2,/ });
+  await point.press('ArrowDown');
+  const edited = (await point.getAttribute('aria-label'))!;
+  await closeDialog(curve);
+  await reload(page, { study: { tmax: 3, events: [{ type: 'fault_on' }, { type: 'fault_off' }] },
+    mappings: { buses: { radius: { field: 'number', curve: { anchors: [[0, 3], [1, expect.closeTo(11.91)]] } } } } });
+  await expect(page.getByRole('region', { name: 'Welcome' })).toHaveCount(0);
+  await expect((await openDock(page, 'Config')).getByLabel('Duration', { exact: true })).toHaveValue('3');
+  await expect(page.getByRole('button', { name: /^Remove event / })).toHaveCount(2);
+  await openCurve(await editMapping(page, 'Bus', 'Radius'));
+  await expect(point).toHaveAccessibleName(edited);
+  await closeDialog(curve);
+  await expect((await inputMenu(page, 'State')).getByRole('menuitemradio', { name: 'Default State' })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await caseCommand(page, 'Close case');
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
+  await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false');
+  expect(failures).toEqual([]);
 });
 
 test('interaction preferences apply and reset', async ({ page }) => {
@@ -821,9 +891,7 @@ test('interaction preferences apply and reset', async ({ page }) => {
   await expect(page.getByLabel('Interaction scope')).toHaveCount(0);
   await page.getByRole('spinbutton', { name: 'Interaction Navigation Picking tolerance' }).fill('14');
   await page.getByRole('spinbutton', { name: 'Interaction Navigation Picking tolerance' }).press('Tab');
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  await page.reload();
-  await openCase(page);
+  await reload(page);
   await caseCommand(page, 'Settings');
   await category('Interaction').click();
   await expect(page.getByLabel('Interaction scope')).toHaveCount(0);
@@ -838,26 +906,41 @@ test('10k bus tables keep DOM bounded and properties read-only', async ({ page }
   await openCase(page, { ...fixture, buses: Array.from({ length: 10_000 }, (_, i) => ({ ...fixture.buses[0]!, number: i + 1, name: 'Bus ' + (i + 1) })) });
   const grid = page.getByRole('grid', { name: 'Bus', exact: true });
   await grid.getByRole('gridcell', { name: 'Bus 1', exact: true }).click();
+  // A scroll within a screen finds its rows there in the same frame, and moves no column.
+  const heads = () => grid.getByRole('columnheader').evaluateAll(heads => heads.map(head => head.getBoundingClientRect().width));
+  const widths = await heads();
+  const uncovered = await grid.evaluate(async node => {
+    let worst = 0;
+    for (let at = 0; at < 20; at++) {
+      node.scrollTop += node.clientHeight * 0.9;
+      const box = node.getBoundingClientRect(), rows = [...node.querySelectorAll('[role="row"][data-key]')].map(row => row.getBoundingClientRect());
+      worst = Math.max(worst, box.top + node.clientHeight - Math.max(...rows.map(row => row.bottom)));
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    }
+    return worst;
+  });
+  expect(uncovered).toBeLessThanOrEqual(1);
+  expect(await heads()).toEqual(widths);
   await grid.press('End');
   await expect(grid.getByRole('gridcell', { name: 'Bus 10000', exact: true })).toBeInViewport();
-  expect(await grid.getByRole('row').count()).toBeLessThan(70);
+  // Three screens of rows are drawn, and the header.
+  expect(await grid.getByRole('row').count()).toBeLessThan(100);
   await grid.press('Enter');
   await expect(page.getByLabel('Element name')).toHaveValue('Bus 10000');
   await expect(page.getByLabel('Element name')).toHaveAttribute('readonly', '');
 });
 
-test('case issues open read-only properties and preserve unfinished downloads', async ({ page }) => {
+test('an incomplete case shows what it holds and downloads unchanged', async ({ page }) => {
   const incomplete = { ...fixture, devices: [{ ...fixture.devices[0]!, ports: { bus1: 1 } }] };
   await page.goto('./');
   await openCase(page, incomplete);
-  await showCaseInfo(page);
-  await page.getByRole('button', { name: 'Download case', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Needs attention', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'View Branch line-1', exact: true }).click();
+  await navigate(page, 'Devices');
+  await page.getByRole('grid').getByRole('gridcell', { name: 'line-1', exact: true }).dblclick();
   await expect(page.getByLabel('To bus')).toHaveValue('Not connected');
   await expect(page.getByLabel('To bus')).toHaveAttribute('readonly', '');
   await page.getByRole('button', { name: 'Close element', exact: true }).click();
-  const downloaded = await downloadCase(page, true);
+  const downloaded = await downloadCase(page);
   const saved = await readFile((await downloaded.path())!);
   expect(saved.equals(json('example.case.msgpack', incomplete).buffer)).toBe(true);
 });
@@ -885,7 +968,7 @@ test('state mappings survive changes of saved state', async ({ page }) => {
     await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
     await expect(page.getByRole('alert')).toHaveCount(0);
     await showTable(page, 'State');
-    const cells = page.getByRole('gridcell', { name: choice === 'peak' ? '0.94' : '1.02', exact: true });
+    const cells = page.getByRole('gridcell', { name: choice === 'peak' ? '0.94000' : '1.02000', exact: true });
     await expect(cells).toHaveCount(2);
   }
   const color = await mappingMenu(page, 'Bus', 'Color');
@@ -937,11 +1020,7 @@ test('mappings expand inline and each dock section offers its own properties', a
   const busAdd = buses.getByRole('button', { name: 'Add new mapping, Bus' });
   const branchAdd = branches.getByRole('button', { name: 'Add new mapping, Branch' });
   await expect(page.getByRole('tab', { name: 'Mappings' })).toBeFocused();
-  await expect(dock.getByRole('heading', { name: /^(Bus|Branch|Monitor)$/ })).toHaveText(['Monitor', 'Bus', 'Branch']);
-  const monitor = dock.getByRole('group', { name: 'Monitor', exact: true });
-  // Monitor's properties always read something: there is nothing to add or, before a signal is chosen, to remove.
-  await expect(monitor.locator('summary .c-action__label')).toHaveText(['X', 'Color']);
-  await expect(monitor.getByRole('button', { name: /mapping, / })).toHaveCount(0);
+  await expect(dock.getByRole('heading')).toHaveText(['Bus', 'Branch']);
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expect(dock).toHaveCount(0);
@@ -952,12 +1031,9 @@ test('mappings expand inline and each dock section offers its own properties', a
   await expect(branchPicker.getByRole('button', { name: /^Radius/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(branchAdd).toBeFocused();
-  // Mappings offers its reset once the case's mappings have left what the case opens with.
-  const customized = async (yes: boolean) => {
-    const reset = (await dockOptions(page, 'Mappings')).getByRole('menuitem', { name: 'Reset case mappings', exact: true });
-    await (yes ? expect(reset).toBeEnabled() : expect(reset).toBeDisabled());
-    await page.keyboard.press('Escape');
-  };
+  // A mark offers its reset once its mappings have left what the case opens with.
+  const reset = buses.getByRole('button', { name: 'Reset Bus mappings', exact: true });
+  const customized = (yes: boolean) => expect(reset).toHaveCount(yes ? 1 : 0);
   await customized(false);
   const list = await mappingPicker(page, 'Bus');
   await expect(list.getByRole('button', { name: /^Width/ })).toHaveCount(0);
@@ -1043,11 +1119,12 @@ test('mappings expand inline and each dock section offers its own properties', a
   await expect(branchAdd).toBeVisible();
   await closeMappings(page);
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.reload();
+  await caseCommand(page, 'Close case');
   await openCase(page);
   const fresh = await mappingMenu(page, 'Bus', 'Radius');
   await expect(fresh.getByRole('menuitemradio', { name: 'number', exact: true })).toHaveAttribute('aria-checked', 'false');
-  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   await customized(false);
   const color = await mappingMenu(page, 'Bus', 'Color');
   await expect(color.getByRole('group', { name: 'Parameters', exact: true }).getByRole('menuitemradio', { name: 'kv', exact: true })).toHaveAttribute('aria-checked', 'true');
@@ -1070,7 +1147,9 @@ test('mappings expand inline and each dock section offers its own properties', a
   await (await mappingMenu(page, 'Bus', 'Label')).getByRole('menuitemradio', { name: 'number', exact: true }).click();
   await expect(source).toHaveText('number');
   await expect(label.getByRole('group')).toHaveCount(1);
-  await dockCommand(page, 'Mappings', 'Reset case mappings');
+  await expect(branches.getByRole('button', { name: /^Reset/ })).toHaveCount(0);
+  await reset.click();
+  await expect(busAdd).toBeFocused();
   expect(await saved()).not.toHaveProperty('mappings');
   await customized(false);
 });
@@ -1187,16 +1266,27 @@ test('applies branch symbols and drawing coordinates', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Add marker', exact: true })).toBeFocused();
   await expect(page.getByLabel('Marker 2 shape')).toHaveCount(0);
   await page.getByLabel('Marker 1 Size units').selectOption('units');
-  const apply = page.getByRole('button', { name: 'Apply', exact: true });
-  await page.getByLabel('Marker 1 Position').fill('1.1');
-  await expect(apply).toBeDisabled();
-  await page.getByLabel('Marker 1 Position').fill('0.4');
-  await expect(apply).toBeEnabled();
-  await page.getByLabel('Marker 1 Position').press('Tab');
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.preferences')!));
+  // What cannot be drawn says why where it was typed, and is not kept.
+  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.preferences')!));
+  const position = page.getByLabel('Marker 1 Position');
+  await position.fill('0.4');
+  await position.press('Tab');
+  await position.fill('1.1');
+  await position.press('Tab');
+  await expect(position).toHaveAttribute('aria-invalid', 'true');
+  await expect(position).toHaveAccessibleDescription('Use a fraction from 0 to 1.');
+  const path = page.getByLabel('Bus symbol SVG paths, one per line'), drawn = await path.inputValue();
+  await path.fill('M nowhere');
+  await path.press('Tab');
+  await expect(path).toHaveAttribute('aria-invalid', 'true');
+  await expect.poll(async () => JSON.stringify((await kept()).styles.buses)).not.toContain('nowhere');
+  await path.fill(drawn);
+  await path.press('Tab');
+  await expect(path).not.toHaveAttribute('aria-invalid', 'true');
+  const saved = await kept();
   expect(saved).toMatchObject({ coordinates: 'plane', planeY: 'down' });
   expect(saved.styles.branches).toMatchObject({ meet: 'nearest', blend: [0.3, 1], markers: [{ marker: 'rectangle', at: 0.4, size: { units: 1 } }] });
+  await page.getByRole('button', { name: 'Close settings', exact: true }).click();
   await closeDock(page);
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
 });

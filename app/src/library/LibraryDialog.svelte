@@ -130,7 +130,7 @@
         {#if !catalog}
           <p class="library__state" role="status">{library.status === 'unreachable' || cases?.error ? '' : 'Loading…'}</p>
         {:else if !shown.length}
-          <p class="library__state">{words.length ? 'No matching cases.' : 'No cases here.'}</p>
+          <p class="library__state">{words.length ? 'No matching cases' : 'No cases here'}</p>
         {:else}
           {#key current.label}
             {#key query}<LibraryList bind:this={list} {groups} {opening} onchoose={browseCase} />{/key}

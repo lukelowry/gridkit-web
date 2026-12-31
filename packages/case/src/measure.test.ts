@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { affine, type Basis } from 'solver';
+import type { Basis } from 'solver';
 import { defaultBand, deviates, fieldOf, flowSign, leastSpan, measureOf, measureUnit, outputMeasure, percentable, referenced, referenceField } from './measure.js';
 
 it('names one sampled field for each measure, and reads it back', () => {
@@ -7,17 +7,6 @@ it('names one sampled field for each measure, and reads it back', () => {
   expect(fieldOf({ output: 'Vm', basis: 'value' })).toBe('Vm');
   expect(fieldOf({ output: 'Vm', basis: 'change' })).toBe('Vm~change');
   expect(referenceField('Vm')).toBe('Vm~from');
-});
-
-it('takes every basis as an offset and a positive scale, so a summary keeps its order', () => {
-  const at = (basis: Basis, reference: number, value: number) => { const { offset, scale } = affine(basis, reference); return (value - offset) * scale; };
-  expect(at('value', 2, 3)).toBe(3);
-  expect(at('change', 2, 3)).toBe(1);
-  expect(at('percent', 2, 3)).toBe(50);
-  // A negative reference still scales positively: a rise reads as a rise.
-  expect(at('percent', -2, -1)).toBe(50);
-  expect(affine('percent', -2).scale).toBeGreaterThan(0);
-  expect(at('percent', 0, 3)).toBeNaN();
   expect((['value', 'change', 'percent'] as Basis[]).filter(referenced)).toEqual(['change', 'percent']);
 });
 
@@ -42,14 +31,14 @@ it('gives every deviation a band, from the output where it has its own', () => {
   expect(deviates({ output: 'Vm', basis: 'change' })).toBe(true);
 });
 
-it('keeps a minimum span for steady traces and fits unknown quantities to their data', () => {
+it('keeps a minimum span for steady traces', () => {
   expect(leastSpan({ output: 'Vm', basis: 'change' })).toBeCloseTo(0.01);
   // As recorded, a value spans what a change of it does.
   expect(leastSpan({ output: 'Vm', basis: 'value' })).toBe(leastSpan({ output: 'Vm', basis: 'change' }));
   expect(leastSpan({ output: 'Vm', basis: 'percent' })).toBe(1);
-  expect(leastSpan({ output: 'omega', basis: 'value' })).toBeNull();
+  expect(leastSpan({ output: 'omega', basis: 'value' })).toBeCloseTo(0.002);
   expect(leastSpan({ output: 'busFrequency', basis: 'value' })).toBeCloseTo(0.02);
-  expect(leastSpan({ output: 'Va', basis: 'percent' })).toBeNull();
+  expect(leastSpan({ output: 'omega', basis: 'percent' })).toBe(0.5);
 });
 
 it('runs comets against what an output into a branch\'s from bus measures', () => {

@@ -19,9 +19,7 @@
   import Menu from 'ui/Menu.svelte';
   import Notice from 'ui/Notice.svelte';
   import Toasts from 'ui/Toasts.svelte';
-  import leaf from '../assets/leaf.svg';
   import CaseDetails from '../case/CaseDetails.svelte';
-  import CaseIssues from '../case/CaseIssues.svelte';
   import ElementDialog from '../case/ElementDialog.svelte';
   import type { ExportRequest } from '../export/export.js';
   import { focusable } from '../focus.js';
@@ -31,7 +29,6 @@
   import type { Tutorials } from '../tutorials/tutorials.svelte.js';
   import type { Workspace } from '../workspace.svelte.js';
   import Dock from './Dock.svelte';
-  import RunButton from './RunButton.svelte';
   import { shortcutKey } from './shortcuts.js';
 
   let { workspace, session, tutorials }: { workspace: Workspace; session: CaseSession; tutorials: Tutorials } = $props();
@@ -83,10 +80,9 @@
     <Menu label="Case menu" sidebar groups={caseMenu(workspace, session, !!picture?.exportable, kind => pickers[kind]?.click())}>
       {#snippet trigger(popup, expanded)}
         {@const issues = [...inputs.state.issues, ...inputs.partition.issues]}
-        <button type="button" class="case-button" aria-label={`Case menu, ${opened.name}`} title={[opened.name, ...issues].join('\n')}
+        <button type="button" class="case-button c-on-chrome" aria-label={`Case menu, ${opened.name}`} title={[opened.name, ...issues].join('\n')}
           aria-describedby={`${popup}-issues`} aria-haspopup="menu" aria-expanded={expanded} popovertarget={popup}
           {@attach mark('settings')}>
-          <img src={leaf} alt="" width="20" height="20" />
           {#if issues.length}<span class={['state-warning', { error: !!inputs.state.error || !!inputs.partition.error }]}><Icon name="warning" /></span>{/if}
           <span class="case-name">{opened.name}</span><Icon name="chevron" />
         </button>
@@ -95,8 +91,8 @@
     </Menu>
   </div>
   <div class="header-actions">
-    <RunButton busy={simulation.busy} blocker={session.blocker()} onrun={() => session.run()} onstop={() => { void simulation.run?.stop(); }} />
-    {#if dock}<IconButton label="Dock" icon="sliders" aria-pressed={dock.showing()} onclick={dock.toggle} {@attach mark('dock')} />{/if}
+    <a class="c-icon-btn c-on-chrome" href="https://github.com/lukelowry/gridkit-web" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub"><Icon name="github" /></a>
+    {#if dock}<IconButton label="Dock" icon="sliders" class="c-on-chrome" aria-pressed={dock.showing()} onclick={dock.toggle} {@attach mark('dock')} />{/if}
   </div>
 {/snippet}
 {#snippet docked()}
@@ -147,9 +143,6 @@
         {/if}
       {/snippet}
     </Lazy>
-  {:else if dialog.kind === 'issues'}
-    <CaseIssues document={opened.document} issues={dialog.issues} ondownload={session.saveCase} {onclose}
-      onopen={ref => { if (ref) session.open(ref); else dialogs.open({ kind: 'case' }); }} />
   {/if}
 {/each}
 
@@ -169,11 +162,10 @@
     display: inline-flex; align-items: center; gap: var(--spacing-xs); min-width: 0; max-width: 100%; min-height: var(--spacing-touch-h);
     padding: 0 var(--spacing-xs); font: var(--type-label); font-weight: var(--weight-emphasis);
   }
-  .case-button img, .case-button :global(svg) { flex: none; }
+  .case-button :global(svg) { flex: none; }
   /* It points where the side bar goes. */
   .case-button > :global(svg:last-child) { rotate: -90deg; }
   .case-button[aria-expanded="true"] > :global(svg:last-child) { rotate: 90deg; }
-  :global(:root[data-theme="dark"]) .case-button img { filter: brightness(0) invert(0.92); }
   .case-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .state-warning { display: inline-flex; flex: none; color: var(--color-warning); }
   .state-warning.error { color: var(--color-error); }

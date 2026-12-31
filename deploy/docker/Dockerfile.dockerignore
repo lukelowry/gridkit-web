@@ -6,9 +6,6 @@
 !app
 !packages
 !deploy/docker/Caddyfile
-app/build/assets.ts
-app/build/gridkit.ts
-app/build/static.ts
 app/playwright.config.ts
 **/test
 **/*.test.ts

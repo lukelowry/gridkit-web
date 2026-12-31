@@ -15,6 +15,8 @@ export interface LibraryFile {
   readonly reference: string;
   /** Whether a solver file beside its case means this file by `reference`. */
   is(reference: string): boolean;
+  /** Its bytes, where the page has read them. */
+  readonly file?: File | undefined;
   open(reading?: Reading): Promise<File>;
 }
 
@@ -49,9 +51,9 @@ function plain(reference: string) {
 }
 
 /** The file a solver file beside its case names `reference`. */
-export function libraryFile(reference: string, size: number, open: LibraryFile['open']): LibraryFile {
+export function libraryFile(reference: string, size: number, open: LibraryFile['open'], file?: File): LibraryFile {
   const name = reference.slice(reference.lastIndexOf('/') + 1);
-  return { name, stem: named(name)?.stem ?? name, size, reference, is: other => plain(other) === plain(reference), open };
+  return { name, stem: named(name)?.stem ?? name, size, reference, is: other => plain(other) === plain(reference), open, file };
 }
 
 const order = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });

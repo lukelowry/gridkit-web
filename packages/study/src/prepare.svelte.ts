@@ -40,20 +40,19 @@ export function prepare(study: StudyEditor, inputs: StudyInputs, plan: MonitorPl
   const { value: file, opened: { document } } = study, { source } = inputs, { wanted } = plan, given = inputs.given();
   const state = inputs.state.file, partition = inputs.partition.file, settings = settingsOf(file);
   /** What it records, once its solver has said what it can. */
-  let monitors = $state.raw<Monitors>();
+  let recorded = $state.raw<{ readonly monitors: Monitors; readonly models: Models }>();
   return {
     document, name: source.stem, events: study.events, duration: durationOf(file), offline: inputs.state.value?.offline ?? [], state,
     async prepare(models) {
-      const recorded = monitorsOf(document, wanted, file.monitors, models);
-      const placed = await placeFiles(inputOf(file, 'case') === undefined ? withInputs(file, { case: source.reference }) : file, given);
-      const files = await Promise.all(placed.files.map(async item => [item.name, await item.open()] as const));
-      monitors = recorded;
-      return { solver: { ...placed.settings, monitors }, files: Object.fromEntries(files) };
+      const monitors = monitorsOf(document, wanted, file.monitors, models);
+      const { settings, files } = await placeFiles(inputOf(file, 'case') === undefined ? withInputs(file, { case: source.reference }) : file, given);
+      recorded = { monitors, models };
+      return { solver: { ...settings, monitors }, files };
     },
     get changed() {
       const edited = !equal(settingsOf(study.value), settings) || inputs.partition.file !== partition
-        // Mappings changed since would have the next run record something else.
-        || monitors !== undefined && study.value.monitors === undefined && !equal(plan.selection, monitors);
+        // A mapping made since may read what it does not record. One taken away leaves its results as they are.
+        || recorded !== undefined && !equal(monitorsOf(document, [...wanted, ...plan.wanted], file.monitors, recorded.models), recorded.monitors);
       return edited ? 'settings' : inputs.state.file === state ? null : 'state';
     },
     solverFile() {
@@ -63,7 +62,7 @@ export function prepare(study: StudyEditor, inputs: StudyInputs, plan: MonitorPl
         // A name that already finds a file kept beside it stays as it is spelled.
         if (input && reference !== undefined && reference !== input.name && reference !== './' + input.name) names[kind] = input.name;
       }
-      const saved = { ...withInputs(file, names), ...monitors && { monitors } };
+      const saved = { ...withInputs(file, names), ...recorded && { monitors: recorded.monitors } };
       return { file: `${source.stem}.solver.json`, blob: new Blob([JSON.stringify(saved, null, 2)], { type: 'application/json' }) };
     },
   };

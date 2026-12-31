@@ -7,7 +7,7 @@
   let heading: HTMLElement;
 </script>
 
-<div class="settings-heading">
+<div class="property-heading">
   <h3 {id} tabindex="-1" bind:this={heading}>{label}</h3>
   {#if resetLabel && onreset}
     <IconButton class="reset" label={resetLabel} icon="undo" {disabled} onclick={() => onreset?.(heading)} />

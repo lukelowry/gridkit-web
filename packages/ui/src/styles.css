@@ -12,21 +12,26 @@
   background: var(--color-bg);
   --font-body: 'IBM Plex Sans', system-ui, sans-serif;
   --font-mono: ui-monospace, 'Cascadia Mono', monospace;
-  --color-bg: oklch(97% 0.005 22);
-  --color-surface-1: oklch(98% 0.004 22);
-  --color-surface-2: oklch(94% 0.012 22);
+  /* The page is one surface around the network, parted by tone: controls are filled, and only more contrast outlines them. */
+  --color-bg: oklch(95.5% 0.004 22);
+  --color-surface-1: oklch(99.5% 0.001 22);
+  --color-surface-2: oklch(94.2% 0.005 22);
+  --color-fill: oklch(92.6% 0.006 22);
+  --color-fill-hover: oklch(89.5% 0.007 22);
+  --color-outline: transparent;
   --color-border: oklch(84% 0.008 22);
-  --color-divider: color-mix(in oklch, var(--color-border) 65%, transparent);
+  --color-divider: oklch(91% 0.005 22);
   --color-control-border: oklch(64% 0.008 22);
   --color-text-1: oklch(17% 0.01 22);
-  --color-text-2: oklch(30% 0.01 22);
-  --color-text-3: oklch(43% 0.01 22);
+  --color-text-2: oklch(32% 0.008 22);
+  --color-text-3: oklch(46% 0.008 22);
   --color-primary: oklch(31% 0.11 18);
   --color-primary-text: var(--color-primary);
   --color-on-primary: oklch(98% 0.004 22);
+  /* The ground of the header, the dock's tabs and the side bar. */
+  --color-chrome: var(--color-primary);
   --color-focus: var(--color-primary-text);
-  --color-selected: oklch(89% 0.035 18);
-  --color-selection-border: color-mix(in oklch, var(--color-primary-text) 45%, transparent);
+  --color-selected: oklch(90.5% 0.026 18);
   --color-row-hover: rgb(0 0 0 / 0.04);
   /* Canvas roles: the grid recedes, lines and block outlines keep 3:1 on every ground, and highlights are never a data color. */
   --color-graph-grid: oklch(88% 0.007 22);
@@ -61,10 +66,10 @@
   --type-caption: 400 var(--text-xs)/1.4 var(--font-body);
   --type-control: 400 var(--control-font-size)/1.4 var(--font-body);
   --option-icon-size: 14px;
-  --radius-sm: 2px;
-  --radius-md: 4px;
-  --radius-lg: 6px;
-  --shadow-overlay: 0 4px 12px rgb(0 0 0 / 0.08);
+  --radius-sm: 3px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --shadow-overlay: 0 0 0 1px rgb(0 0 0 / 0.06), 0 10px 28px rgb(0 0 0 / 0.16);
   --color-error: oklch(43% 0.13 24);
   /* Semantic colors belong to messages and state; the canvas keeps its own data palette. */
   --color-error-surface: oklch(95% 0.025 24);
@@ -76,17 +81,21 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-bg: oklch(11% 0.008 22);
-  --color-surface-1: oklch(16% 0.008 22);
-  --color-surface-2: oklch(20% 0.018 22);
+  --color-bg: oklch(11.5% 0.004 22);
+  --color-surface-1: oklch(17% 0.005 22);
+  --color-surface-2: oklch(21% 0.006 22);
+  --color-fill: oklch(24% 0.007 22);
+  --color-fill-hover: oklch(28.5% 0.008 22);
   --color-border: oklch(28% 0.008 22);
+  --color-divider: oklch(25% 0.006 22);
   --color-control-border: oklch(52% 0.008 22);
   --color-text-1: oklch(92% 0.005 22);
-  --color-text-2: oklch(78% 0.008 22);
-  --color-text-3: oklch(60% 0.008 22);
+  --color-text-2: oklch(82% 0.006 22);
+  --color-text-3: oklch(66% 0.008 22);
   --color-primary: oklch(41% 0.155 22);
   --color-primary-text: oklch(72% 0.13 18);
-  --color-selected: oklch(27% 0.045 18);
+  --color-chrome: oklch(27% 0.09 18);
+  --color-selected: oklch(32% 0.07 18);
   --color-row-hover: rgb(255 255 255 / 0.04);
   --color-graph-grid: oklch(26% 0.008 22);
   --color-graph-line: oklch(52% 0.008 22);
@@ -95,7 +104,7 @@
   --color-error: oklch(70% 0.14 35);
   --color-error-surface: oklch(24% 0.045 24);
   --color-warning: oklch(78% 0.11 80);
-  --shadow-overlay: 0 4px 12px rgb(0 0 0 / 0.15);
+  --shadow-overlay: 0 0 0 1px rgb(255 255 255 / 0.08), 0 10px 28px rgb(0 0 0 / 0.5);
 }
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--color-border) transparent; }
 html, body, #app { width: 100%; height: 100%; min-width: 0; overflow: hidden; }
@@ -134,16 +143,24 @@ button:hover:not(:disabled), summary:hover { background: var(--color-row-hover);
 button:active:not(:disabled) { background: var(--color-selected); }
 input, textarea, select, .c-select {
   min-height: var(--control-height); min-width: 0; font: var(--type-control);
-  border: 1px solid var(--color-control-border); border-radius: var(--radius-md); padding: var(--spacing-xs) var(--spacing-sm);
-  background: var(--color-surface-1); color: var(--color-text-1);
+  border: 1px solid var(--color-outline); border-radius: var(--radius-md); padding: var(--spacing-xs) var(--spacing-sm);
+  background: var(--color-fill); color: var(--color-text-1);
 }
+.primary { background: var(--color-primary); color: var(--color-on-primary); }
+.primary:hover:not(:disabled) { background: color-mix(in oklch, var(--color-primary) 90%, black); }
+.secondary { border-color: var(--color-outline); background: var(--color-fill); color: var(--color-text-1); text-decoration: none; }
+:is(input:not([readonly]), textarea:not([readonly]), select, .c-field):hover:not(:disabled) { --color-fill: var(--color-fill-hover); }
+:is(.c-select, .secondary):hover:not(:disabled) { background: var(--color-fill-hover); }
 input, textarea { min-width: 0; width: 100%; caret-color: var(--color-focus); }
 textarea { display: block; resize: vertical; padding-block: var(--spacing-compact); line-height: 1.5; }
 input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; min-height: 0; margin: 0; flex: none; accent-color: var(--color-primary-text); }
+input[type="range"] { border: 0; padding-inline: 0; background: none; accent-color: var(--color-primary-text); }
 input[type="color"] { width: var(--control-height); height: var(--control-height); padding: var(--spacing-2xs); flex: none; }
 input[type="number"], dd { font-variant-numeric: tabular-nums; }
 /* Keep the entire ring inside controls, including at a scrolling or dock edge. */
-:focus-visible { outline: var(--focus-ring); outline-offset: calc(-1 * var(--focus-width)); }
+:focus-visible { outline: var(--focus-width) solid var(--color-focus); outline-offset: calc(-1 * var(--focus-width)); }
+/* The focus ring is the fill's own color in light theme: it stands clear of the button, where it shows. */
+.primary:focus-visible { outline-offset: var(--focus-width); }
 select { max-inline-size: 100%; }
 /* Classic native pickers must not inherit light text on an OS-provided white surface. */
 select option, select optgroup { background: var(--color-surface-1); color: var(--color-text-1); }
@@ -165,12 +182,12 @@ select > button { display: none; }
   select::picker(select) {
     inline-size: max-content; max-inline-size: calc(100dvw - 16px); max-block-size: min(24rem, calc(100dvh - 16px));
     margin-block: var(--spacing-xs); padding: var(--spacing-xs); overflow: auto; overscroll-behavior: contain;
-    border: 1px solid var(--color-border); border-radius: var(--radius-lg);
+    border: 1px solid transparent; border-radius: var(--radius-lg);
     background: var(--color-surface-1); color: var(--color-text-1); box-shadow: var(--shadow-overlay);
     font: var(--type-control);
   }
   select optgroup { padding: var(--spacing-xs); font: var(--type-caption); font-weight: 500; color: var(--color-text-3); }
-  select optgroup + optgroup { margin-block-start: var(--spacing-xs); border-top: 1px solid var(--color-divider); padding-block-start: var(--spacing-sm); }
+  select optgroup + optgroup { padding-block-start: var(--spacing-sm); }
   select option::checkmark { display: block; width: var(--option-icon-size); color: inherit; }
   select option:not(:checked)::checkmark { content: ''; }
 }
@@ -184,19 +201,19 @@ select > button { display: none; }
 }
 .c-action > svg { flex: none; width: var(--option-icon-size); height: var(--option-icon-size); color: var(--color-text-2); }
 .c-action:is([data-picker-choice]:not([data-icon])[aria-pressed="false"], [aria-checked="false"], [data-selected="false"]) > svg:first-child { visibility: hidden; }
-/* A choice drawn by its own icon fills once chosen, as a pressed icon button does. */
-.c-action[data-picker-choice][data-icon][aria-pressed="true"] { background: var(--color-selected); border-color: var(--color-selection-border); }
 .c-action__label { flex: 1; min-width: 0; }
 .c-action__label:has(+ .c-action__detail) { min-width: min(8ch, 50%); }
 .c-action__detail { min-width: 0; margin-inline-start: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-3); font: var(--type-caption); font-variant-numeric: tabular-nums; }
-.c-action__count { flex: none; min-width: 1.5em; padding-inline: var(--spacing-xs); border-radius: var(--radius-md); text-align: center; background: var(--color-surface-2); color: var(--color-text-2); }
+.c-action__count { flex: none; min-width: 1.5em; padding-inline: var(--spacing-xs); border-radius: var(--radius-md); text-align: center; background: var(--color-fill); color: var(--color-text-2); }
 /* A row that opens a menu beside it. */
 .c-action__chevron { display: inline-flex; flex: none; color: var(--color-text-3); transform: rotate(-90deg); }
 .c-action__chevron > svg { width: var(--option-icon-size); height: var(--option-icon-size); }
 .c-action:not(:disabled, [aria-disabled="true"], :has(input:disabled)):is(:hover, :focus-within),
 :where(select:open) option:not(:disabled):is(:hover, :focus-visible) { background: var(--color-row-hover); }
-.c-action:is([aria-pressed="true"], [aria-checked="true"], [data-selected="true"], [data-current], :has(> input:checked)), :where(select:open) option:checked { color: var(--color-primary-text); }
-.c-action[data-current] { border-color: var(--color-selection-border); }
+/* What is chosen, on or current has one tint, whatever shows it, also under the pointer. */
+:is(.c-icon-btn, .c-action):is([aria-pressed="true"], [aria-pressed="mixed"], [aria-checked="true"], [data-selected="true"], [data-current], :has(> input:checked)),
+:where(select:open) option:checked, button[aria-current] {
+  --color-row-hover: var(--color-selected); background: var(--color-selected); color: var(--color-primary-text); }
 .c-action:is([aria-pressed="true"], [aria-checked="true"], [data-selected="true"]) > svg { color: inherit; }
 label.c-action { cursor: pointer; }
 .c-action[aria-disabled="true"], label.c-action:has(input:disabled), :where(select:open) option:disabled { opacity: var(--opacity-disabled); cursor: default; }
@@ -210,20 +227,29 @@ label.c-action > input { margin: 0; }
 }
 @media (forced-colors: active) {
   .c-action:focus { outline: var(--focus-width) solid Highlight; outline-offset: calc(-1 * var(--focus-width)); }
-  .c-action[data-current], .c-action[data-icon][aria-pressed="true"] { border-color: Highlight; }
+  :is(.c-icon-btn, .c-action)[aria-pressed="true"], .c-action[data-current], button[aria-current] { border-color: Highlight; }
 }
 .c-options, .c-choice-group { display: grid; align-content: start; gap: var(--spacing-2xs); min-width: 0; }
 .c-options { margin: 0; padding: var(--spacing-xs); }
-.c-choice-group:not(:first-child) { padding-top: var(--spacing-xs); border-top: 1px solid var(--color-divider); }
+.c-choice-group:not(:first-child) { padding-top: var(--spacing-sm); }
 .c-options + .c-options { border-top: 1px solid var(--color-divider); }
 .c-options legend, .c-options__label, .c-choice-label { margin: 0; padding: var(--spacing-xs) var(--spacing-sm); color: var(--color-text-3); font: var(--type-caption); }
 /* A legend heads its group under the divider before it, rather than breaking that divider. */
 .c-options > legend { float: left; width: 100%; }
-.c-field:has(input:disabled) { border-color: color-mix(in oklch, var(--color-control-border) calc(var(--opacity-disabled) * 100%), transparent); }
 .c-icon-btn { display: inline-grid; place-items: center; width: var(--control-height); height: var(--control-height); padding: 0; flex-shrink: 0; }
 .c-icon-btn svg { display: block; }
+/* The first row of each of the dock's tabs. */
+.c-toolbar { display: flex; flex: none; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-compact) var(--spacing-md); }
 .c-toolbar__group { display: flex; align-items: center; gap: var(--spacing-2xs); }
-.c-icon-btn[aria-pressed="true"] { background: var(--color-selected); color: var(--color-primary-text); border-color: var(--color-selection-border); }
+/* Controls on the chrome. It never goes on what holds a menu, which opens on a surface of its own. */
+.c-on-chrome {
+  color: var(--color-on-primary); --color-text-1: var(--color-on-primary); --color-text-2: var(--color-on-primary);
+  --color-text-3: color-mix(in oklch, var(--color-on-primary) 80%, var(--color-chrome));
+  --color-primary-text: var(--color-on-primary); --color-focus: var(--color-on-primary);
+  --color-row-hover: color-mix(in oklch, var(--color-on-primary) 14%, transparent);
+  --color-selected: color-mix(in oklch, var(--color-on-primary) 20%, transparent);
+  --color-warning: oklch(84% 0.12 85); --color-error: oklch(80% 0.11 30);
+}
 /* Use on content that owns scrolling inside the bounded application frame. */
 .c-scroll-region { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 /* A colormap as a view draws it: a preview, a palette choice, or a scale. */
@@ -232,10 +258,11 @@ label.c-action > input { margin: 0; }
 .c-details > summary svg { width: 14px; height: 14px; transform: rotate(-90deg); }
 .c-details[open] > summary svg { transform: none; }
 .popover-anchor { display: flex; min-width: 0; }
-.c-popover { position: fixed; inset: auto; width: 240px; margin: 0; overflow: auto; overscroll-behavior: contain; padding: 0; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface-1); color: var(--color-text-1); box-shadow: var(--shadow-overlay); font: var(--type-compact); }
+.c-popover { position: fixed; inset: auto; width: 240px; margin: 0; overflow: auto; overscroll-behavior: contain; padding: 0; border: 1px solid transparent; border-radius: var(--radius-lg); background: var(--color-surface-1); color: var(--color-text-1); box-shadow: var(--shadow-overlay); font: var(--type-compact); }
 .c-popover[role="dialog"]:popover-open { display: flex; flex-direction: column; }
 .c-popover:popover-open:not([data-positioned]) { opacity: 0; pointer-events: none; }
-.c-field { display: flex; align-items: center; gap: var(--spacing-sm); padding: 0 var(--spacing-sm); min-height: var(--control-height); min-width: 0; border: 1px solid var(--color-control-border); border-radius: var(--radius-md); background: var(--color-surface-1); color: var(--color-text-1); }
+.c-field { display: flex; align-items: center; gap: var(--spacing-sm); padding: 0 var(--spacing-sm); min-height: var(--control-height); min-width: 0; border: 1px solid var(--color-outline); border-radius: var(--radius-md); background: var(--color-fill); color: var(--color-text-1); }
+.c-field:has(input:disabled) { background: color-mix(in oklch, var(--color-fill) calc(var(--opacity-disabled) * 100%), transparent); }
 .c-field:focus-within { outline: var(--focus-ring); outline-offset: calc(-1 * var(--focus-width)); }
 .c-field input { flex: 1; min-height: calc(var(--control-height) - 2px); margin: 0; border: 0; background: transparent; padding: var(--spacing-xs) 0; outline: none; }
 .scale-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-xs); }
@@ -258,18 +285,12 @@ input::placeholder, textarea::placeholder { color: var(--color-text-3); opacity:
 /* A message over a view: why it is empty, or that it cannot draw. */
 .view-message { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--spacing-md); padding: var(--spacing-xl); color: var(--color-text-3); }
 .view-message p { margin: 0; }
-.view-message button { border: 1px solid var(--color-border); }
 .view-message details { max-width: 40ch; overflow-wrap: anywhere; font: var(--type-caption); }
-h2, h3 { margin: 0; font: var(--type-title); color: var(--color-text-2); }
+h2, h3 { margin: 0; font: var(--type-label); font-weight: var(--weight-emphasis); color: var(--color-text-1); }
 form { max-width: 560px; }
 fieldset { display: grid; gap: calc(var(--spacing-lg) + var(--spacing-xs)); min-width: 0; margin: 0; padding: 0; border: 0; }
 label, .property-label { display: block; font: var(--type-label); }
-label > input, label > textarea { margin-top: 8px; }
 .field-unit { margin-inline-start: var(--spacing-xs); color: var(--color-text-3); font: var(--type-caption); line-height: inherit; }
-.primary { background: var(--color-primary); color: var(--color-on-primary); }
-.primary:hover:not(:disabled) { background: color-mix(in oklch, var(--color-primary) 90%, black); }
-/* The focus ring is the fill's own color in light theme: it stands clear of the button, where it shows. */
-.primary:focus-visible { outline-offset: var(--focus-width); }
 dt { color: var(--color-text-3); overflow-wrap: anywhere; }
 dd { margin: 0; overflow-wrap: anywhere; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
@@ -284,40 +305,47 @@ dd { margin: 0; overflow-wrap: anywhere; }
   }
 }
 @media (prefers-contrast: more) {
-  :root { --color-border: var(--color-text-3); --focus-width: 3px; }
+  :root { --color-border: var(--color-text-3); --color-outline: var(--color-text-3); --focus-width: 3px; }
 }
 
 .property-layout { display: grid; flex: 1; grid-template-columns: 11.5rem minmax(0, 1fr); width: 100%; min-height: 0; font: var(--type-compact); }
 .property-list { position: relative; container: property-sheet / inline-size; padding: 0 var(--spacing-lg) var(--spacing-xl); overflow-wrap: anywhere; }
-.property-list section + section { margin-top: var(--spacing-md); }
-.property-list h3 { padding: var(--spacing-md) 0 var(--spacing-2xs); }
+.property-list section + section { margin-top: var(--spacing-lg); }
+/* As tall as the choice of its section beside it. */
+.property-list section > h3 { display: flex; align-items: center; min-height: var(--control-height); }
+/* A heading, and what acts on all under it. */
 .property-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--spacing-xs) var(--spacing-md); min-height: var(--control-height); }
-.property-heading h3 { padding: 0; }
-.property-list h4 { margin: var(--spacing-xl) 0 var(--spacing-xs); font: var(--type-label); font-weight: var(--weight-emphasis); color: var(--color-text-3); }
-.property-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 13rem; align-items: center; gap: var(--spacing-lg); min-height: var(--spacing-touch-h); margin-inline: calc(-1 * var(--spacing-sm)); padding: var(--spacing-xs) var(--spacing-sm); }
-.property-row + .property-row { border-top: 1px solid var(--color-divider); }
-.property-row:hover, .property-row:focus-within { background: var(--color-row-hover); }
-.property-control { display: flex; justify-content: flex-end; min-width: 0; }
-.property-control > :not(.sr-only):not([type="checkbox"]):not([type="color"]) { width: 100%; }
-.property-empty { color: var(--color-text-3); font: var(--type-compact); }
-.property-field { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; gap: var(--spacing-xs); }
-.property-field > input[type="checkbox"] { justify-self: end; }
-[aria-invalid="true"] { border-color: var(--color-error); }
+.property-list :is(h4, h5) { margin: var(--spacing-md) 0 var(--spacing-2xs); font: var(--type-label); color: var(--color-text-2); }
+.property-list .property-heading :is(h4, h5) { margin-block: 0; }
+.property-heading:has(h4, h5) { margin-top: var(--spacing-xs); }
+/* A reset shows only while there is something other than the default to reset. */
+.property-list .reset { flex: none; color: var(--color-primary-text); }
+.property-list .reset:disabled { visibility: hidden; }
+/* A label and its value, which every list lines up in columns of its own. */
+.property-row { position: relative; display: grid; grid-template-columns: var(--property-columns, minmax(0, 1fr) 13rem); align-items: center; gap: 0 var(--spacing-md);
+  min-height: calc(var(--control-height) + var(--spacing-xs)); padding-block: var(--spacing-2xs); font: var(--type-compact); }
+.property-row :is(label, .property-label) { font: inherit; }
+.property-row > :is(input, select, textarea, small, .c-field) { grid-column: 2; }
+.property-row :is(input:not([type="checkbox"], [type="color"]), select, textarea, .c-select) { min-width: 0; width: 100%; }
+.property-row input[type="checkbox"] { justify-self: start; }
+.property-control { display: grid; gap: var(--spacing-xs); min-width: 0; }
+.property-empty { margin: 0; color: var(--color-text-3); font: var(--type-compact); }
+[aria-invalid="true"], .c-field:has([aria-invalid="true"]) { border-color: var(--color-error); }
 @media (max-width: 767px) {
+  :root { --property-columns: repeat(2, minmax(0, 1fr)); }
   .property-layout { display: flex; flex-direction: column; }
-  .property-list { flex: 1; min-height: 0; padding: 0 var(--spacing-md) var(--spacing-md); }
-  .property-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-sm); padding-block: var(--spacing-2xs); }
+  .property-list { flex: 1; min-height: 0; }
   .property-row > label { text-wrap: balance; }
 }
 @media (forced-colors: active) {
   /* The browser forces the page's colors but not the canvases', which draw from these. */
   :root[data-theme] { --color-bg: Canvas; --color-surface-1: Canvas; --color-surface-2: Canvas; --color-text-1: CanvasText; --color-primary-text: CanvasText;
-    --color-focus: Highlight; --color-selection-border: Highlight; --color-warning: CanvasText;
+    --color-focus: Highlight; --color-warning: CanvasText; --color-chrome: Canvas; --color-on-primary: CanvasText;
     --color-error: CanvasText; --color-error-surface: Canvas;
     --color-graph-grid: Canvas; --color-graph-line: CanvasText; --color-graph-water: Canvas; --color-graph-hover: GrayText; --color-graph-selection: Highlight; }
 }
 
-:root[data-contrast="high"] { --color-border: var(--color-text-3); --color-control-border: var(--color-text-2); --focus-width: 3px; }
+:root[data-contrast="high"] { --color-border: var(--color-text-3); --color-control-border: var(--color-text-2); --color-outline: var(--color-text-2); --focus-width: 3px; }
 
 /* Case values remain selectable and readable without suggesting an editable field; one too long for its row says so. */
 input[readonly], textarea[readonly] { border-color: transparent; background: transparent; }

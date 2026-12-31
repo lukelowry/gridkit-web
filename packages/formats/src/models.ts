@@ -22,12 +22,7 @@ export const modelsSchema = z.array(model).min(1).refine(rows => unique(rows.map
 export class Models implements Iterable<Model> {
   static readonly empty = new Models([]);
   readonly #byClass: Map<string, Model>;
-  readonly revision: string | undefined;
-  constructor(rows: readonly Model[], revision?: string) {
-    this.revision = revision;
-    this.#byClass = new Map(rows.map(row => [row.class, row]));
-  }
-  equals(other: Models) { return this === other || (this.revision !== undefined && this.revision === other.revision); }
+  constructor(rows: readonly Model[]) { this.#byClass = new Map(rows.map(row => [row.class, row])); }
   get(name: string) { return this.#byClass.get(name); }
   [Symbol.iterator]() { return this.#byClass.values(); }
 }

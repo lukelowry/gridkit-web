@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fixture from 'formats/test/small.case.json' with { type: 'json' };
-import { caseCommand, json, packed, openFiles } from './app.js';
-import { small, completedRun } from './fixtures/completed-run.js';
+import { caseCommand, json, packed, openFiles, runCase } from './app.js';
+import { completedRun, engineFile, small } from './fixtures/completed-run.js';
 
 for (const capability of ['hidePopover', 'any'] as const) {
   test(`startup explains missing ${capability} support`, async ({ page }) => {
@@ -91,9 +91,20 @@ test('the page compiles what a network and a run draw with before the first case
   expect(warmed).toBeGreaterThan(20);
   await openFiles(page, json('example.case.msgpack', fixture));
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await expect(page.getByLabel(/^Voltage magnitude plot/)).toHaveAttribute('aria-busy', 'false');
   expect(await linked() - warmed).toBeLessThan(5);
+});
+
+test('nothing the page does breaks its own security policy', async ({ page }) => {
+  const broken: string[] = [];
+  await page.exposeFunction('broke', (what: string) => broken.push(what));
+  await page.addInitScript(() => document.addEventListener('securitypolicyviolation', ({ violatedDirective, blockedURI }) =>
+    (window as unknown as { broke(what: string): void }).broke(`${violatedDirective} ${blockedURI}`)));
+  await page.goto('/');
+  await openFiles(page, json('example.case.msgpack', fixture));
+  await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
+  expect(broken).toEqual([]);
 });
 
 test('a case that opens ends the warm-up', async ({ page }) => {
@@ -124,7 +135,7 @@ test('an invalid file leaves the landing page usable without storage or site set
 });
 
 test('a case whose views fail to load can be closed back to the landing page', async ({ page }) => {
-  await page.route('**/config.json', route => route.fulfill({ json: { solver: 'engines/gridkit/DynamicSimulation.mjs', library: null } }));
+  await page.route('**/config.json', route => route.fulfill({ json: { library: null } }));
   await page.route('**/assets/App-*.js', route => route.abort());
   await page.goto('/');
   await openFiles(page, json('example.case.msgpack', fixture));
@@ -137,7 +148,7 @@ test('a case whose views fail to load can be closed back to the landing page', a
 test('welcome loads shared styles and what a case opens into, and defers optional panels', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', request => requests.push(new URL(request.url()).pathname));
-  await page.route('**/config.json', route => route.fulfill({ json: { solver: 'engines/gridkit/DynamicSimulation.mjs', library: null } }));
+  await page.route('**/config.json', route => route.fulfill({ json: { library: null } }));
   await page.goto('/');
   await page.waitForFunction(() => performance.getEntriesByName('gridkit:services').length > 0);
   await expect(page.getByRole('region', { name: 'Welcome', exact: true })).toBeVisible();
@@ -145,7 +156,7 @@ test('welcome loads shared styles and what a case opens into, and defers optiona
   await expect.poll(() => prepared.filter(pattern => !requests.some(path => pattern.test(path))).map(String)).toEqual([]);
   expect(requests.filter(path => /\.bin$|PreferencesDialog-|ExportDialog-|ResultsDock-/.test(path))).toEqual([]);
   // GridKit itself is downloaded for the first run.
-  expect(requests.filter(path => path.startsWith('/engines/')).sort()).toEqual(['component-manifest.json', 'versions.json'].map(name => '/engines/gridkit/' + name));
+  expect(requests.filter(path => /\/(DynamicSimulation|component-manifest)-/.test(path))).toEqual([expect.stringMatching(/\/component-manifest-[\w-]+\.json$/)]);
   const stylesAtStartup = requests.filter(path => path.endsWith('.css'));
   expect(stylesAtStartup).toHaveLength(1);
   await page.route(url => url.pathname.endsWith('.css'), route => route.abort('failed'));
@@ -156,6 +167,17 @@ test('welcome loads shared styles and what a case opens into, and defers optiona
   expect(requests.some(path => /\/PreferencesDialog-[\w-]+\.js$/.test(path))).toBe(true);
 });
 
+test('a run whose GridKit was replaced since the page opened offers the page that has the new one', async ({ page }) => {
+  await completedRun(page);
+  await page.goto('/');
+  await openFiles(page, json('example.case.msgpack', small));
+  // Redeploy: the engine alone has another address.
+  await page.route(engineFile('DynamicSimulation.wasm'), route => route.fulfill({ status: 404 }));
+  await runCase(page);
+  await expect(page.getByRole('alert')).toContainText('GridKit could not load DynamicSimulation.wasm (404).');
+  await expect(page.getByRole('alert').getByRole('button', { name: 'Reload page', exact: true })).toBeVisible();
+});
+
 test('a page whose files were replaced since it opened says so, and offers the page that has them', async ({ page }) => {
   await completedRun(page);
   await page.goto('/');
@@ -164,10 +186,13 @@ test('a page whose files were replaced since it opened says so, and offers the p
   await page.route(url => url.pathname === '/', route => route.request().isNavigationRequest() ? route.continue()
     : route.fulfill({ contentType: 'text/html', body: '<!doctype html><script type="module" src="./assets/index-next.js"></script>' }));
   await page.route('**/assets/ResultsDock-*', route => route.fulfill({ status: 404 }));
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await expect(page.getByRole('alert').filter({ hasText: 'GridKit Web updated.' })).toHaveCount(1);
+  // The case is kept for a reload once it stops changing.
+  await expect.poll(() => page.evaluate(() => history.state as unknown)).toBeTruthy();
   const reloaded = page.waitForRequest(request => request.isNavigationRequest());
   await page.getByRole('button', { name: 'Reload page', exact: true }).click();
   await reloaded;
+  await expect(page.getByRole('button', { name: /^Case menu, / })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 });

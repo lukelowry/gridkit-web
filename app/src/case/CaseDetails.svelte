@@ -37,12 +37,12 @@
           <h3 id={`${id}-bases`}>Base values</h3>
           <div class="property-row">
             <label for={`${id}-frequency`}>Frequency base <span class="field-unit">Hz</span></label>
-            <div class="property-control property-field"><input readonly id={`${id}-frequency`} aria-label="Frequency base (Hz)" type="number" step="any" min="0" required value={details.baseHz} />
+            <div class="property-control"><input readonly id={`${id}-frequency`} aria-label="Frequency base (Hz)" type="number" step="any" min="0" required value={details.baseHz} />
             </div>
           </div>
           <div class="property-row">
             <label for={`${id}-power`}>Power base <span class="field-unit">VA</span></label>
-            <div class="property-control property-field"><input readonly id={`${id}-power`} aria-label="Power base (VA)" type="number" step="any" min="0" required value={details.baseVA} />
+            <div class="property-control"><input readonly id={`${id}-power`} aria-label="Power base (VA)" type="number" step="any" min="0" required value={details.baseVA} />
             </div>
           </div>
         </section>
@@ -80,18 +80,18 @@
     <button type="button" class="c-icon-btn" aria-label="Download case" title="Download case" onclick={ondownload}><Icon name="download" /></button>
   {/snippet}
   {#snippet footer()}
-    <button type="button" onclick={onclose}>Close</button>
+    <button type="button" class="secondary" onclick={onclose}>Close</button>
   {/snippet}
 </Dialog>
 
 <style>
   fieldset { gap: 0; }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  th, td { padding-block: var(--spacing-sm); border-bottom: 1px solid var(--color-divider); text-align: end; }
+  th, td { padding-block: var(--spacing-xs); text-align: end; }
   th { text-align: start; font-weight: inherit; }
   thead, caption { color: var(--color-text-3); font: var(--type-caption); }
   thead th:not(:first-child), td { padding-inline-start: var(--spacing-sm); text-align: end; overflow-wrap: normal; }
   td { white-space: nowrap; }
   caption { caption-side: bottom; text-align: start; padding-top: var(--spacing-sm); text-wrap: balance; }
-  .text-row { grid-template-columns: minmax(0, 1fr); gap: var(--spacing-sm); padding-block: var(--spacing-md); }
+  .text-row { --property-columns: minmax(0, 1fr); gap: var(--spacing-xs); }
 </style>

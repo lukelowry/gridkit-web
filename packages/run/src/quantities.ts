@@ -1,9 +1,9 @@
-import { targetOfTable } from 'case';
+import { tableOf, targetOfTable } from 'case';
 import { recordableOutputs, targetKey, type CaseDocument, type ElementRef } from 'formats';
-import { blocksOf, derivedOutput, type Block, type RecordedFields } from 'solver';
+import { blocksOf, derivedOutput, derivedOutputs, type Block, type RecordedFields } from 'solver';
 
 /** The elements of one case table that a run records, in case order. */
-export class RecordedTable {
+class RecordedTable {
   readonly ids: readonly string[];
   /** Each row's place among the case's buses or devices, which colors its series. */
   readonly series: Float32Array;
@@ -47,14 +47,18 @@ export class RecordedTable {
   element(ref: ElementRef) { return this.document.get(ref); }
 }
 
-/** One output of the elements of one table. */
-export interface Quantity {
+/** One output of the elements of one table, whether a run recorded it or not. */
+export interface Recordable {
+  /** The same in every run of the case. */
   readonly key: string;
   readonly label: string;
   /** Its case table, Bus or a device class. */
   readonly scope: string;
   readonly output: string;
   readonly unit: string;
+}
+/** One that a run recorded. */
+export interface Quantity extends Recordable {
   readonly table: RecordedTable;
   /** The run's column for each row of `table`, or -1 where it records none. */
   readonly columns: Int32Array;
@@ -67,10 +71,24 @@ export function columnOf({ table, columns }: Quantity, ref: ElementRef) {
   const row = table.row(ref);
   return row < 0 ? -1 : columns[row]!;
 }
-/** Whether some element records every one of these, so a plot can draw them together. */
-export function overlap(first: Quantity, ...others: Quantity[]) {
-  return others.every(({ scope }) => scope === first.scope) &&
-    first.columns.some((column, row) => column >= 0 && others.every(({ columns }) => columns[row]! >= 0));
+export const isRecorded = (output: Recordable): output is Quantity => 'columns' in output;
+/** Whether some element records every one of these, so a plot can draw them together. One not recorded yet is to be, of each element of its class. */
+export function overlap(...outputs: readonly Recordable[]) {
+  const [first, ...others] = outputs.filter(isRecorded);
+  return outputs.every(({ scope }) => scope === outputs[0]!.scope) &&
+    (!first || first.columns.some((column, row) => column >= 0 && others.every(({ columns }) => columns[row]! >= 0)));
+}
+
+function outputOf(document: CaseDocument, scope: string, output: string): Recordable {
+  const known = recordableOutputs(targetOfTable(scope), document.models).find(({ name }) => name === output);
+  const { label, unit } = derivedOutput(output) ?? { label: known?.description || output, unit: known?.units ?? '' };
+  return { key: JSON.stringify([scope, output, unit]), label, scope, output, unit };
+}
+/** Everything a run of the case can record, in the order a run lists what it did. */
+export function recordableOf(document: CaseDocument): Recordable[] {
+  const scopes = new Set(document.targets.filter(({ collection }) => collection !== 'signals').map(target => tableOf(target)!)), buses = scopes.delete('Bus');
+  return [...(buses ? ['Bus', ...scopes] : [...scopes]).flatMap(scope => recordableOutputs(targetOfTable(scope), document.models).map(({ name }) => name).sort()
+    .map(output => outputOf(document, scope, output))), ...buses ? derivedOutputs.map(({ output }) => outputOf(document, 'Bus', output)) : []];
 }
 
 /** What a run records: buses, then devices by class, then what the solver derives. GridKit's ID order can differ from the case's. */
@@ -94,9 +112,7 @@ export function quantitiesOf(document: CaseDocument, fields: RecordedFields): Qu
     .map(({ class: scope, variable: output, ids, first }) => {
       const table = tables.get(scope)!, columns = new Int32Array(table.ids.length).fill(-1);
       indices.get(ids)!.forEach((index, i) => { columns[table.rows[index]!] = first + i; });
-      const known = recordableOutputs(targetOfTable(scope), document.models).find(({ name }) => name === output);
-      const { label, unit } = derivedOutput(output) ?? { label: known?.description || output, unit: known?.units ?? '' };
-      return { key: JSON.stringify([scope, output, unit]), label, scope, output, unit, table, columns, count: ids.length };
+      return { ...outputOf(document, scope, output), table, columns, count: ids.length };
     });
 }
 

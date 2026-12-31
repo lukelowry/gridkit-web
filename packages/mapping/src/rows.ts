@@ -20,16 +20,15 @@ export interface SignalValues {
 }
 
 /** A signal a property can read, as a menu offers it. */
-export interface MappingSignal {
+interface MappingSignal {
   readonly id: string;
   readonly label: string;
   readonly description?: string | undefined;
-  readonly disabled?: boolean;
-  /** Whether it has no values until the next run. */
+  /** Whether the run shown lacks it, so it has no values until the next. */
   readonly later?: boolean;
 }
 
-/** One line of the mappings panel, whoever draws the property. */
+/** One line of the mappings panel. */
 export interface MappingRow {
   /** It among all rows. */
   readonly key: string;
@@ -41,7 +40,7 @@ export interface MappingRow {
   readonly mapping: Mapping | null;
   /** What it reads, by signal and measure. */
   readonly reads: readonly Measure[];
-  /** The signals it reads that no run has recorded yet. */
+  /** The signals it reads that the run shown did not record. */
   readonly nextRun: readonly string[];
   /** The unit of the signal it scales. */
   readonly unit: string;
@@ -53,20 +52,28 @@ export interface MappingRow {
   choose(id: string): void;
   /** Throws what is wrong with a mapping that cannot be. */
   set(mapping: Mapping): void;
-  /** Null while it reads its default, or nothing. */
+  /** Null while it reads nothing. */
   readonly remove: (() => void) | null;
 }
-export interface MappingGroup { readonly id: string; readonly name: string; readonly rows: readonly MappingRow[] }
+/** What the editor of a mapping needs of what it draws. */
+export type EditedMapping = Pick<MappingRow, 'property' | 'label' | 'reads' | 'unit' | 'extents' | 'values' | 'signalLabel' | 'set'>;
+export interface MappingGroup {
+  readonly id: string;
+  readonly name: string;
+  readonly rows: readonly MappingRow[];
+  /** Has its properties read what they do on their own; null while they do. */
+  readonly reset: (() => void) | null;
+}
 
 /** What the controls of a row are marked with, and those of each signal it can read. */
 export const mappingMark = (key: string, signal?: string) => 'mapping:' + key + (signal === undefined ? '' : '=' + signal);
-/** What a mapping reads that no run has recorded yet. */
+/** What a mapping reads that the run shown did not record. */
 export const monitoredNext = (outputs: readonly string[]) => outputs.map(output => signalLabel(output)).join(', ') + ' on next run';
 
 /** The signals `row` can read, to add its mapping or to change it. */
 export function signalMenu(row: MappingRow): MenuGroups {
-  return row.choices().map(group => ({ label: group.label, items: group.items.map(({ id, label, description, later, disabled }) => ({
-    label, checked: row.reads.some(read => read.output === id), disabled: !!disabled, muted: !!later, mark: mappingMark(row.key, id),
+  return row.choices().map(group => ({ label: group.label, items: group.items.map(({ id, label, description, later }) => ({
+    label, checked: row.reads.some(read => read.output === id), muted: !!later, mark: mappingMark(row.key, id),
     description: [description, later && monitoredNext([id])].filter(Boolean).join('\n') || undefined,
     run: () => row.choose(id),
   })) }));

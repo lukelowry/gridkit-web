@@ -1,11 +1,10 @@
 import {
-  grouped, measureOf, measureUnit, sampledName, signalAvailable, signalLabel, spreadOf, type OpenCase, type OpenState, type SampledField,
+  grouped, measureOf, measureUnit, monitorOf, sampledName, signalLabel, spreadOf, type OpenCase, type OpenState, type SampledField,
 } from 'case';
-import { monitoredOutputs, outputIds, targetKey, type FieldInfo, type Partition, type WantedOutput } from 'formats';
+import { targetKey, type FieldInfo, type Partition, type WantedOutput } from 'formats';
 import { checkMapping, defaultMapping, fieldOfMapping, type Mapping, type MappingGroup, type MappingRow, type SignalValues } from 'mapping';
 import type { Appearance } from 'preferences';
 import type { RunSession } from 'run';
-import { derivedOutput } from 'solver';
 import { draw, type Beside, type Drawing } from './drawing.js';
 import { onEarth, type NetworkPreferences } from './fields.js';
 import { geographyOptions, type MapStyle } from './geography.js';
@@ -26,14 +25,20 @@ export interface NetworkInput {
   site(): { readonly network?: NetworkSite | undefined; readonly geography?: Readonly<Record<string, MapStyle>> | undefined };
   /** The run shown, whose outputs its marks can be mapped by. */
   run(): Pick<RunSession, 'outputsByTarget' | 'extent' | 'watch'> | null;
+  /** The outputs the next run records, by target. */
+  monitored(): ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 /** How a case is drawn: what its buses and branches are mapped by, and the scene that makes. */
 export class Network {
-  /** Its own mappings, which last as long as the case is open. */
   #own = $state.raw<Mappings>({});
   readonly opened: OpenCase;
-  constructor(private readonly input: NetworkInput) { this.opened = input.opened; }
+  constructor(private readonly input: NetworkInput, mappings: Mappings = {}) {
+    this.opened = input.opened;
+    this.#own = mappings;
+  }
+  /** Its own mappings, which last as long as the case is open. */
+  get mappings() { return this.#own; }
 
   readonly #site = $derived.by(() => this.input.site().network ?? {});
   readonly #earth = $derived.by(() => onEarth(this.input.preferences.value, this.opened.document.geographic));
@@ -59,11 +64,11 @@ export class Network {
     const field = sampledName(reading.field);
     return field === null ? [] : [{ ...target, field }];
   }));
-  /** What a run has to record for it. */
-  readonly wanted = $derived.by((): readonly WantedOutput[] => [...new Map(this.sampled.map(({ field, ...target }) => {
-    const { output } = measureOf(field), wanted = { ...target, output: derivedOutput(output) ? outputIds.angle : output };
-    return [targetKey(target) + wanted.output, wanted];
-  })).values()]);
+  /** What a run has to record for its own mappings. The voltage its buses are colored by otherwise is recorded unless the solver file leaves it out. */
+  readonly wanted = $derived.by((): readonly WantedOutput[] => markNames.flatMap(mark => [...new Set(Object.values(this.#own[mark] ?? {}).flatMap(mapping => {
+    const name = sampledName(fieldOfMapping(mapping) ?? '');
+    return name === null ? [] : [monitorOf(measureOf(name).output)];
+  }))].map(output => ({ ...marks[mark].target, output }))));
   /** Whether any of its own mappings reads the state. */
   readonly usesState = $derived.by(() => markNames.some(mark => Object.values(this.#own[mark] ?? {}).some(mapping => 'field' in mapping && stated(mapping))));
 
@@ -80,17 +85,18 @@ export class Network {
   }
 
   // The panel of its mappings.
-  readonly customized = $derived(Object.keys(this.#own).length > 0);
-  readonly reset = () => { this.#own = {}; };
   /** Drops the mappings that read the partition, as it is put away. */
   clearPartition() {
     for (const mark of markNames) for (const [path, mapping] of Object.entries(this.#own[mark] ?? {}))
       if (partitioned(fieldOfMapping(mapping) ?? '')) this.#set(mark, path, undefined);
   }
   #set(mark: Mark, path: string, mapping: Mapping | undefined) {
-    const { [mark]: own, ...rest } = this.#own, { [path]: _, ...others } = own ?? {};
-    const next = mapping ? { ...others, [path]: mapping } : others;
-    this.#own = Object.keys(next).length ? { ...rest, [mark]: next } : rest;
+    const { [path]: _, ...others } = this.#own[mark] ?? {}, next = mapping ? { ...others, [path]: mapping } : others;
+    if (Object.keys(next).length) this.#own = { ...this.#own, [mark]: next }; else this.#reset(mark);
+  }
+  #reset(mark: Mark) {
+    const { [mark]: _, ...others } = this.#own;
+    this.#own = others;
   }
 
   readonly #values = $derived.by((): Readonly<Record<Mark, SignalValues>> => {
@@ -112,19 +118,20 @@ export class Network {
     return { buses: of('buses'), branches: of('branches') };
   });
 
-  /** A row for each property of its marks, whether anything is mapped to it or not. */
+  /** A row for each property of its marks, whether anything is mapped to it or not. Of a run it offers what is monitored. */
   readonly groups = $derived.by((): readonly MappingGroup[] => {
-    const { document } = this.opened, mapped = this.#mapped, run = this.input.run(), monitored = run?.outputsByTarget ?? monitoredOutputs(document);
+    const { document } = this.opened, mapped = this.#mapped, run = this.input.run(), monitored = this.input.monitored();
+    const recorded = run?.outputsByTarget.size ? run.outputsByTarget : null;
     return marksOf(document).map(mark => {
-      const { name, target } = marks[mark], key = targetKey(target), outputs = run?.outputsByTarget.get(key), held = monitored.get(key);
-      const signals = [...mapped.signals[mark].values()].filter(({ id }) => signalAvailable(id, outputs));
-      const there = readable(mapped, mark, () => !!run);
-      /** Whether a signal waits for the next run to record it. */
-      const later = (id: string) => { const output = sampledName(id); return output !== null && !held?.has(output); };
+      const { name, target } = marks[mark], key = targetKey(target), held = recorded?.get(key), next = monitored.get(key);
+      const there = readable(mapped, mark, (_, output) => !!run && !!(recorded ? held : next)?.has(output));
+      const signals = [...mapped.signals[mark].values()].filter(({ id }) => { const output = sampledName(id); return output === null || held?.has(output) || next?.has(output); });
+      /** Whether the run shown lacks a signal, which waits for the next. */
+      const later = (id: string) => { const output = sampledName(id); return !!recorded && output !== null && !held?.has(output); };
       const row = (property: NetworkProperty): MappingRow => {
         const { path, title } = property, own = mapped.own[mark]?.[path], inherits = inherited(mapped, mark, property).find(there);
         const mapping = own?.kind === 'off' ? null : own ?? inherits ?? null, field = fieldOfMapping(mapping);
-        const reads = field && signalAvailable(measureOf(field).output, outputs) ? [measureOf(field)] : [], [read] = reads;
+        const reads = field ? [measureOf(field)] : [], [read] = reads;
         const labelOfSignal = (id: string) => (partitioned(id) ? mapped.signals[mark].get(id)?.label : undefined) ?? signalLabel(id);
         return {
           key: `${mark}/${path}`, property, name: title[0]!.toUpperCase() + title.slice(1), label: `${name} ${title}`, mapping, reads,
@@ -147,7 +154,7 @@ export class Network {
         };
       };
       const labelled = !!fieldOfMapping(mapped.own[mark]?.[labelOf.path]);
-      return { id: mark, name, rows: propertiesOf(mark, mapped.settings.styles, labelled).map(row) };
+      return { id: mark, name, rows: propertiesOf(mark, mapped.settings.styles, labelled).map(row), reset: mapped.own[mark] ? () => this.#reset(mark) : null };
     });
   });
 }

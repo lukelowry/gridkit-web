@@ -1,8 +1,9 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import fixture from '../../library/cases/IEEE39/IEEE39.case.json' with { type: 'json' };
+import gridkit from '../../packages/gridkit/node_modules/@birchfieldresearchgroup/gridkit-wasm/package.json' with { type: 'json' };
 import { small, completedRun, engineFile, runningRun, runs } from './fixtures/completed-run.js';
-import { addCurvePoint, smoothCurve, closeDialog, openCurve, caseCommand, dockCommand, inputMenu, json, mappingMenu, mappingRow, openFiles, closeMappings, editMapping, openDock, showSection, showTable } from './app.js';
+import { addCurvePoint, smoothCurve, closeDialog, openCurve, caseCommand, dockCommand, inputMenu, json, mappingMenu, mappingRow, openFiles, closeMappings, editMapping, monitorSignals, openDock, plotMenu, plotSignal, reload, showSection, showTable, runCase } from './app.js';
 
 async function openCase(page: Page, value: unknown = fixture) {
   await page.goto('/');
@@ -25,30 +26,17 @@ async function mapBusColor(page: Page, group: 'Monitor' | 'Derived', signal: str
   await (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: group, exact: true }).getByRole('menuitemradio', { name: signal, exact: true }).click();
 }
 
-
-const digest = 'a'.repeat(64);
-for (const name of ['gridkit-wasm', 'local']) {
-  test(`About identifies the solver image for ${name}`, async ({ page }) => {
-    const image = `ghcr.io/birchfieldresearchgroup/${name}:develop`;
-    const versions = { GridKit: 'develop @ 1234567', Build: digest, SUNDIALS: '7.9.0', ...name !== 'local' && { Image: image } };
-    await completedRun(page);
-    await page.route(engineFile('versions.json'), route => route.fulfill({ json: versions }));
-    await openCase(page, small);
-    await caseCommand(page, 'Settings');
-    const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
-    await showSection(dialog, 'About');
-    await expect(dialog.getByText('7.9.0', { exact: true })).toBeVisible();
-    await expect(dialog).not.toContainText(digest);
-    await expect(dialog).not.toContainText(versions.GridKit);
-    const link = dialog.getByRole('link');
-    if (name === 'local') await expect(link).toHaveCount(0);
-    else {
-      await expect(link).toHaveText(`${name}:develop`);
-      await expect(link).toHaveAttribute('title', image);
-      await expect(link).toHaveAttribute('href', `https://github.com/orgs/birchfieldresearchgroup/packages/container/package/${name}`);
-    }
-  });
-}
+test('About names the GridKit release the page runs, and links to it', async ({ page }) => {
+  await completedRun(page);
+  await openCase(page, small);
+  await caseCommand(page, 'Settings');
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await showSection(dialog, 'About');
+  const link = dialog.getByRole('link');
+  await expect(link).toHaveText(gridkit.version);
+  await expect(link).toHaveAttribute('href', `https://github.com/BirchfieldResearchGroup/gridkit-dist/releases/tag/v${gridkit.version}`);
+  await expect(dialog.getByText('SUNDIALS', { exact: true })).toBeVisible();
+});
 
 test('Export draws the network, with the plot of a run beside it, and leaves the dock as it was', async ({ page }) => {
   await completedRun(page);
@@ -56,7 +44,7 @@ test('Export draws the network, with the plot of a run beside it, and leaves the
   const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
   for (const name of ['Model', 'Results'] as const) {
     if (name === 'Results') {
-      await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+      await runCase(page);
       await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
     }
     await caseCommand(page, 'Export');
@@ -115,7 +103,7 @@ test('Export draws the network, with the plot of a run beside it, and leaves the
   }
 });
 
-test('Config edits the next recording while the plot lists only the current run', async ({ page }) => {
+test('the plot offers what Config monitors and what the run shown recorded', async ({ page }) => {
   const run = await completedRun(page);
   await openCase(page, small);
   const start = page.getByRole('button', { name: 'Run simulation', exact: true });
@@ -123,8 +111,8 @@ test('Config edits the next recording while the plot lists only the current run'
   const summary = (name: string) => panel.locator('summary').filter({ has: page.getByText(name, { exact: true }) });
   const bus = summary('Bus'), branch = summary('Branch'), derived = summary('Derived');
   const toggle = (name: string) => panel.getByRole('button', { name: new RegExp('^' + name + '\\b') });
-  const picker = page.getByRole('button', { name: /^Plot signal/ });
-  const plot = page.getByRole('menu', { name: 'Plot signal', exact: true });
+  const picker = page.getByRole('button', { name: /^Plot Y: / });
+  const plot = page.getByRole('menu', { name: 'Plot Y', exact: true });
   const show = (name: string) => plot.getByRole('menuitemradio', { name: new RegExp('^' + name + '\\b') });
 
   await expect(panel.getByRole('checkbox')).toHaveCount(0);
@@ -148,8 +136,15 @@ test('Config edits the next recording while the plot lists only the current run'
   await expect(bus).toContainText('1 / 4');
   await expect(start).toBeEnabled();
   await toggle('Vm').click();
-  await start.click();
-  await expect(picker).toHaveText('Vm');
+  await runCase(page);
+  await expect(picker).toHaveAccessibleName('Plot Y: Vm');
+  const offered = () => plot.getByRole('menuitemradio').evaluateAll(items => items.map(item => item.querySelector('.c-action__label')!.textContent + (item.hasAttribute('data-muted') ? ' later' : '')));
+  await picker.click();
+  await expect(plot.getByRole('menuitem')).toHaveText([/Bus/, /Derived/, /Scale/]);
+  await plot.getByRole('menuitem', { name: 'Bus', exact: true }).click();
+  await expect.poll(offered).toEqual(['Va', 'Vm']);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
 
   await openDock(page, 'Config');
   await toggle('Va').click();
@@ -163,34 +158,72 @@ test('Config edits the next recording while the plot lists only the current run'
   await expect(toggle('Vr')).toHaveCount(0);
   await expect(bus).toHaveText('Bus 2 / 4');
 
+  // What the run did not record waits for the next, and nothing draws in its place. What it did stays though Config leaves it out.
   await openDock(page, 'Results');
   await picker.click();
-  await expect(plot.getByRole('menuitem', { name: 'Branch' })).toHaveCount(0);
-  await plot.getByRole('menuitem', { name: 'Bus', exact: true }).click();
-  await expect(show('Vm')).toBeChecked();
-  await expect(show('Vr')).toHaveCount(0);
-  await expect(plot.getByRole('menuitemcheckbox')).toHaveCount(0);
+  await expect(plot.getByRole('menuitem')).toHaveText([/Bus/, /Branch/, /Derived/, /Scale/]);
+  await plot.getByRole('menuitem', { name: 'Branch', exact: true }).click();
+  await expect.poll(offered).toEqual(['p1 later']);
   await page.keyboard.press('Escape');
-  await plot.getByRole('menuitem', { name: 'Derived' }).click();
-  await show('Bus frequency').click();
-  await expect(picker).toHaveText('Bus frequency (Hz)');
+  await plot.getByRole('menuitem', { name: 'Bus', exact: true }).click();
+  await expect.poll(offered).toEqual(['Va', 'Vm', 'Vr later']);
+  await expect(show('Vm')).toBeChecked();
+  await expect(show('Vr')).toHaveAttribute('title', /Vr on next run$/);
+  await show('Vr').click();
+  await expect(picker).toHaveAccessibleName('Plot Y: Vr on next run');
+  const canvas = page.getByRole('region', { name: 'Results', exact: true }).locator('.results-body');
+  await expect(canvas.getByText('Vr on next run', { exact: true })).toBeVisible();
+  await plotSignal(page, 'Y', 'Bus frequency', 'Derived');
+  await expect(picker).toHaveAccessibleName('Plot Y: Bus frequency (Hz)');
+  await expect(canvas.getByText(/on next run/)).toHaveCount(0);
   expect(run.submitted()).toBe(1);
-  const selection = { Bus: { '*': ['Vm', 'Vr'] }, Branch: { '*': ['p1'] } };
 
-  await start.click();
+  // Va is recorded for as long as the frequency is plotted, though Config left it out.
+  await openDock(page, 'Config');
+  await bus.click();
+  await expect(toggle('Va')).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle('Va')).toHaveAttribute('title', /Mapped$/);
+  await expect(toggle('Va')).toBeDisabled();
+  const selection = { Bus: { '*': ['Va', 'Vm', 'Vr'] }, Branch: { '*': ['p1'] } };
+
+  await runCase(page);
   await expect.poll(run.submitted).toBe(2);
   expect(run.taken[1]!.monitors).toEqual(selection);
-  await expect(picker).toHaveAccessibleName('Plot signal: Vm');
-  await picker.click();
-  await expect(plot.getByRole('menuitem', { name: 'Derived' })).toHaveCount(0);
-  await plot.getByRole('menuitem', { name: 'Bus', exact: true }).click();
-  await expect(show('Va')).toHaveCount(0);
-  await expect(show('Vr')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await plot.getByRole('menuitem', { name: 'Branch' }).click();
-  await show('p1').click();
-  await expect(picker).toHaveAccessibleName(/p1/);
+  await expect(picker).toHaveAccessibleName('Plot Y: Bus frequency (Hz)');
+  await plotSignal(page, 'Y', 'p1', 'Branch');
+  await expect(picker).toHaveAccessibleName('Plot Y: p1');
   await expect(picker).toBeFocused();
+  // Once nothing plots it, the solver file alone says so again.
+  await openDock(page, 'Config');
+  await expect(toggle('Va')).toHaveAttribute('aria-pressed', 'false');
+  await expect(toggle('Va')).toBeEnabled();
+});
+
+test('what Config monitors can be mapped before a run, and stays mapped and monitored over a reload', async ({ page }) => {
+  const run = await completedRun(page);
+  await openCase(page, small);
+  const results = await openDock(page, 'Results');
+  await expect(results.getByText('No results', { exact: true })).toBeVisible();
+  await expect((await plotMenu(page, 'Y')).getByRole('menuitem', { name: 'Branch', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect((await mappingMenu(page, 'Branch', 'Color')).getByRole('group', { name: 'Monitor', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await monitorSignals(page, 'Branch', 'p1', 'p2', 'q1');
+  await plotSignal(page, 'Y', 'p1', 'Branch');
+  await plotSignal(page, 'Color', 'q1', 'Branch');
+  await (await mappingMenu(page, 'Branch', 'Color')).getByRole('group', { name: 'Monitor', exact: true }).getByRole('menuitemradio', { name: 'p2', exact: true }).click();
+  await reload(page, { plot: { y: expect.stringContaining('p1'), color: expect.stringContaining('q1') }, mappings: { branches: { color: { field: 'mon.p2' } } } });
+  await openDock(page, 'Results');
+  await expect(results.getByRole('button', { name: 'Plot Y: p1', exact: true })).toBeVisible();
+  await expect(results.getByRole('button', { name: 'Plot Color: q1', exact: true })).toBeVisible();
+  await runCase(page);
+  await expect.poll(run.submitted).toBe(1);
+  expect(run.taken[0]!.monitors).toEqual({ Bus: { '*': ['Va', 'Vm'] }, Branch: { '*': ['p1', 'p2', 'q1'] } });
+  await expect(results.locator('canvas')).toHaveAttribute('aria-busy', 'false');
+  await expect(results.locator('canvas')).toHaveAccessibleName(/^Active power into bus 1 plot/);
+  await expect(results.getByRole('button', { name: 'Plot Color: q1', exact: true })).toBeVisible();
+  await expect(results.locator('.earlier')).toHaveCount(0);
 });
 
 test('a shared signal plots only the chosen class and keeps it on rerun', async ({ page }) => {
@@ -200,21 +233,20 @@ test('a shared signal plots only the chosen class and keeps it on rerun', async 
     { class: 'Genrou', id: 'round', ports: { bus: 1 }, params: {} },
     { class: 'Gensal', id: 'salient', ports: { bus: 2 }, params: {} },
   ] });
-  const start = page.getByRole('button', { name: 'Run simulation', exact: true });
-  const picker = page.getByRole('button', { name: /^Plot signal/ });
-  const menu = page.getByRole('menu', { name: 'Plot signal', exact: true });
+  const picker = page.getByRole('button', { name: /^Plot Y: / });
+  const menu = page.getByRole('menu', { name: 'Plot Y', exact: true });
   const show = menu.getByRole('menuitemradio', { name: /^omega\b/ });
-  await start.click();
+  await runCase(page);
   for (const model of ['Genrou', 'Gensal']) {
     await picker.click();
     await menu.getByRole('menuitem', { name: model, exact: true }).click();
     await expect(show).not.toBeChecked();
     await show.click();
-    await expect(picker).toHaveAccessibleName('Plot signal: ' + model + ' omega');
+    await expect(picker).toHaveAccessibleName('Plot Y: ' + model + ' omega');
   }
-  await start.click();
+  await runCase(page);
   await expect.poll(run.submitted).toBe(2);
-  await expect(picker).toHaveAccessibleName('Plot signal: Gensal omega');
+  await expect(picker).toHaveAccessibleName('Plot Y: Gensal omega');
   await picker.click();
   await menu.getByRole('menuitem', { name: 'Gensal', exact: true }).click();
   await expect(show).toBeChecked();
@@ -248,7 +280,7 @@ test('reopens results after a storage error without submitting another study', a
     await route.fulfill({ response, body: `(${refuse})();${await response.text()}` });
   });
   await openCase(page, small);
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   const dock = page.getByRole('region', { name: 'Results', exact: true });
   await expect(page.getByRole('alert').filter({ hasText: 'no origin private file system' })).toBeVisible();
   await expect(dock.getByRole('slider', { name: 'Simulation time' })).toBeDisabled();
@@ -267,20 +299,18 @@ test('solver fields take effect immediately, persist across navigation and expor
   const form = await openDock(page, 'Config');
   await expect(page.getByRole('button', { name: 'Import solver file' })).toHaveCount(0);
   await expect(form.locator('input[type="file"]')).toHaveCount(0);
-  await expect(form.getByRole('heading')).toHaveText(['Events', 'Results', 'Integration']);
-  const recording = form.getByRole('group', { name: 'Results', exact: true });
-  const inputs = recording.getByRole('spinbutton');
-  await expect(inputs).toHaveCount(2);
-  await expect(inputs.first()).toHaveAccessibleName('Duration');
-  await expect(inputs.last()).toHaveAccessibleName('Output interval');
-  await inputs.first().fill('12');
-  await expect(inputs.last()).toHaveValue('0.01');
+  await expect(form.getByRole('heading')).toHaveText(['Events', 'Signals', 'Integration']);
+  const recording = form.getByRole('group', { name: 'Signals', exact: true });
+  const interval = recording.getByRole('spinbutton');
+  await expect(interval).toHaveAccessibleName('Output interval');
+  await page.getByLabel('Duration', { exact: true }).fill('12');
+  await expect(interval).toHaveValue('0.01');
   const estimate = recording.getByRole('status', { name: 'Estimated memory needed' });
-  await expect(estimate).toHaveText('Est. Memory Needed ≈ 0.048 MB');
-  await inputs.last().fill('');
+  await expect(estimate).toHaveText('0.048 MB');
+  await interval.fill('');
   await expect(estimate).toBeEmpty();
-  await inputs.last().fill('0.01');
-  await expect(estimate).toHaveText('Est. Memory Needed ≈ 0.048 MB');
+  await interval.fill('0.01');
+  await expect(estimate).toHaveText('0.048 MB');
   await expect(recording.locator('summary').first()).toBeVisible();
   const integration = form.getByRole('group', { name: 'Integration' });
   const tolerance = integration.getByLabel('Relative tolerance', { exact: true });
@@ -305,7 +335,7 @@ test('solver fields take effect immediately, persist across navigation and expor
   await page.getByLabel('Duration', { exact: true }).fill('15');
   const settings = { output_file: 'example.results.csv', output_format: 'csv', tmax: 15, dt_monitor: 0.01, rel_tol: 1e-7, abs_tol: 1e-5, dt_fixed: 0.005,
     max_steps: 0, max_order: 2, events: [expect.objectContaining({ time: 3, type: 'fault_on' }), expect.objectContaining({ time: 4, type: 'fault_off' })] };
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await expect.poll(run.submitted).toBe(1);
   // GridKit records where the page reads it, whatever the solver file says of its output.
   const { output_file, output_format, ...asked } = settings;
@@ -328,9 +358,9 @@ test('solver edits preserve unknown fields through submission and event removal'
   await expect(page.getByLabel('Relative tolerance', { exact: true })).toHaveAttribute('placeholder', 'Unspecified');
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('7');
   await config.getByRole('spinbutton', { name: 'Output interval' }).fill('0.02');
-  await expect(config.getByLabel('Estimated memory needed')).toHaveText('Est. Memory Needed ≈ 0.0197 MB');
+  await expect(config.getByLabel('Estimated memory needed')).toHaveText('0.0197 MB');
   const changed = { ...imported, dt_monitor: 0.02 };
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await expect.poll(run.submitted).toBe(1);
   expect(run.taken[0]).toEqual({ ...changed, system_model_file: expect.any(String) });
   await openDock(page, 'Config');
@@ -340,7 +370,7 @@ test('solver edits preserve unknown fields through submission and event removal'
   await eventTime.fill('2');
   await page.getByRole('button', { name: 'Remove event 2' }).click();
   await expect(page.getByRole('button', { name: 'Remove event 2' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await expect.poll(run.submitted).toBe(2);
   expect(run.taken[1]).toEqual({ ...changed, system_model_file: expect.any(String), events: [{ ...imported.events[0], time: 2 }] });
 });
@@ -392,18 +422,16 @@ test('context simulations use current settings without confirmations and preserv
   await expect(page.getByLabel('Duration', { exact: true })).toHaveValue('5');
   await openDock(page, 'Results');
   await expect(earlier).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Run simulation', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await expect.poll(submitted).toBe(2);
   expect(studies[1]).toMatchObject({ tmax: 5 });
-  expect(studies[1]!.system_model_file).toBe(studies[0]!.system_model_file);
   expect(prompts).toEqual([]);
 });
 
 test('a file drop cannot replace a running case or apply part of a mixed selection', async ({ page }) => {
   const { submitted, stopped } = await runningRun(page);
   await openCase(page, small);
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await expect.poll(submitted).toBe(1);
   const name = page.getByRole('button', { name: /^Case menu, / });
   const before = await name.getAttribute('aria-label');
@@ -425,32 +453,36 @@ test('a file drop cannot replace a running case or apply part of a mixed selecti
   await expect(page.getByRole('region', { name: 'Results', exact: true })).toHaveCount(0);
 });
 
-test('Run becomes Stop at a fixed width and cancels the run', async ({ page }) => {
+test('Run gives its place to Stop, in Config and in Results, and Stop cancels the run', async ({ page }) => {
   const { submitted, stopped } = await runningRun(page);
-  // Keep the header at the same width when results open.
-  await page.addInitScript(() => localStorage.setItem('gridkit.preferences', JSON.stringify({ dockSide: 'bottom' })));
-  await page.setViewportSize({ width: 1440, height: 900 });
   await openCase(page, small);
-  const run = page.getByRole('button', { name: 'Run simulation', exact: true });
-  const dock = page.getByRole('button', { name: 'Dock', exact: true });
+  await openDock(page, 'Config');
+  const run = page.getByRole('button', { name: 'Run simulation', exact: true }), stop = page.getByRole('button', { name: 'Stop simulation', exact: true });
+  const results = page.getByRole('tab', { name: 'Results', exact: true });
   await expect(run).toBeEnabled();
-  const baseline = await Promise.all([run, dock].map(control => control.boundingBox()));
-  await run.click();
-  const stop = page.getByRole('button', { name: 'Stop simulation', exact: true });
-  await expect(stop).toBeEnabled();
-  expect(await Promise.all([stop, dock].map(control => control.boundingBox()))).toEqual(baseline);
-  await expect(page.getByRole('region', { name: 'Results', exact: true }).getByRole('button', { name: 'Stop simulation', exact: true })).toHaveCount(0);
+  const place = (await run.boundingBox())!;
+  await run.press('Enter');
+  await expect(results).toBeFocused();
+  for (const tab of ['Results', 'Config', 'Results'] as const) {
+    await openDock(page, tab);
+    // It takes the place of Run, or ends where that did beside the plot's pickers.
+    await expect.poll(async () => { const box = (await stop.boundingBox())!; return [box.x + box.width, box.y + box.height / 2]; })
+      .toEqual([place.x + place.width, place.y + place.height / 2]);
+  }
   await expect.poll(submitted).toBe(1);
-  await stop.click();
+  await stop.press('Enter');
   await expect.poll(stopped).toBe(1);
+  await expect(stop).toHaveCount(0);
+  await expect(page.getByRole('tab', { selected: true })).toBeFocused();
+  await openDock(page, 'Config');
   await expect(run).toBeEnabled();
-  expect(await Promise.all([run, dock].map(control => control.boundingBox()))).toEqual(baseline);
+  expect(await run.boundingBox()).toEqual(place);
 });
 
 test('closing a running case stops its run', async ({ page }) => {
   const { submitted, stopped } = await runningRun(page);
   await openCase(page, small);
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await expect.poll(submitted).toBe(1);
   await caseCommand(page, 'Close case');
   await expect(page.getByRole('region', { name: 'Welcome' })).toBeVisible();
@@ -460,13 +492,13 @@ test('closing a running case stops its run', async ({ page }) => {
 test('solver connection recovery retries from its notice and keeps Run in place', async ({ page }) => {
   let offline = true;
   await completedRun(page);
-  await page.route(engineFile('versions.json'), route => offline ? route.fulfill({ status: 503 }) : route.fallback());
+  await page.route(engineFile('component-manifest.json'), route => offline ? route.fulfill({ status: 503 }) : route.fallback());
   await openCase(page, small);
   const notice = page.getByRole('region', { name: 'Notifications' });
   // Config shows solver connection errors while it is open.
   await expect(notice).toHaveCount(0);
   await openDock(page, 'Config');
-  await expect(notice.getByRole('alert')).toContainText('GridKit could not load versions.json (503).');
+  await expect(notice.getByRole('alert')).toContainText('GridKit could not load component-manifest.json (503).');
   const run = page.getByRole('button', { name: 'Run simulation', exact: true });
   const bounds = await run.boundingBox();
   const retry = notice.getByRole('button', { name: 'Retry connection', exact: true });
@@ -487,22 +519,30 @@ test('a failed run offers its log, and a new run clears the failure', async ({ p
     return route.fulfill({ status: 500, body: 'Test run failed.' });
   });
   await openCase(page, small);
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await expect(page.getByRole('alert')).toContainText('Test run failed.');
   const download = page.waitForEvent('download');
   await page.getByRole('alert').getByRole('button', { name: 'Download log', exact: true }).click();
   expect((await download).suggestedFilename()).toBe('example.run.log');
   await expect(page.getByRole('region', { name: 'Results', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Config', exact: true })).toBeVisible();
+  await runCase(page);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Results', exact: true })).toBeVisible();
+});
+
+test('a case opens on a site without HTTPS', async ({ page, baseURL }) => {
+  await page.route('http://192.0.2.1/**', async (route, request) => route.fulfill({ response: await route.fetch({ url: new URL(new URL(request.url()).pathname, baseURL).href }) }));
+  await page.goto('http://192.0.2.1/');
+  expect(await page.evaluate(() => isSecureContext)).toBe(false);
+  await openFiles(page, json('example.case.msgpack', small));
+  await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
 });
 
 test('replacing a state with matching metadata runs with its new bytes', async ({ page }) => {
   const run = await completedRun(page);
   await openCase(page, small);
   const picker = page.getByLabel('Open state files', { exact: true });
-  const start = page.getByRole('button', { name: 'Run simulation', exact: true });
   for (const [index, voltage] of ['1.00', '0.95', null].entries()) {
     if (voltage !== null) {
       await picker.evaluate((input: HTMLInputElement, bytes) => {
@@ -517,26 +557,27 @@ test('replacing a state with matching metadata runs with its new bytes', async (
     await expect(states.getByRole('menuitemradio', { checked: true })).toHaveText('Default State');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
-    await start.click();
+    await runCase(page);
     await expect.poll(run.submitted).toBe(index + 1);
   }
   expect(run.files()).toBe(3); // One case and both versions of its state.
-  expect(run.taken[1]!.state_file).not.toBe(run.taken[0]!.state_file);
-  expect(run.taken[2]!.state_file).toBe(run.taken[1]!.state_file);
+  const [first, second, third] = run.contents.map(read => read['study.state.msgpack']);
+  expect(second).not.toBe(first);
+  expect(third).toBe(second);
 });
 
 test('State shows what the run recorded of the class shown at the time shown, in the order asked', async ({ page }) => {
   await completedRun(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openCase(page, small);
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await expect(page.getByRole('region', { name: 'Results', exact: true })).toBeVisible();
   const grid = (await showTable(page, 'State')).getByRole('grid', { name: 'Bus', exact: true });
   const row = (name: string) => grid.getByRole('row').filter({ has: page.getByRole('gridcell', { name, exact: true }) });
   await expect(grid.getByRole('columnheader')).toHaveText(['ID', 'Name', 'Va', 'Vm']);
   // The run ends at 1 s, where each bus's Va and Vm have fallen by 0.3.
-  await expect(row('North').getByRole('gridcell')).toHaveText(['1', 'North', '0.9', '0.7']);
-  await expect(row('South').getByRole('gridcell')).toHaveText(['2', 'South', '1', '0.8']);
+  await expect(row('North').getByRole('gridcell')).toHaveText(['1', 'North', '0.90000', '0.70000']);
+  await expect(row('South').getByRole('gridcell')).toHaveText(['2', 'South', '1.00000', '0.80000']);
   const sort = grid.getByRole('button', { name: 'Sort by Monitor Vm', exact: true });
   await sort.click();
   await sort.click();
@@ -554,7 +595,7 @@ test('starting a run and hiding the dock preserves playback, size and the mappin
   await handle.press('Shift+ArrowLeft');
   await expect(handle).toHaveAttribute('aria-valuenow', String(width));
   await expect(dock.getByRole('button', { name: /^Pin / })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   const results = page.getByRole('region', { name: 'Results', exact: true });
   await expect(results.locator('canvas')).toHaveAttribute('aria-busy', 'false');
   await expect(results.getByRole('button', { name: /^Pin / })).toHaveCount(0);
@@ -587,21 +628,25 @@ test('starting a run and hiding the dock preserves playback, size and the mappin
   await closeMappings(page);
 });
 
-test('a mapping of a recordable output waits for a run and the recording supplies its values', async ({ page }) => {
+test('a mapping of a monitored output waits for a run and the recording supplies its values', async ({ page }) => {
   const run = await completedRun(page);
   await openCase(page, small);
   await showTable(page, 'State');
   await page.getByRole('button', { name: 'Columns', exact: true }).click();
   await page.getByRole('button', { name: 'Show Monitor Vr', exact: true }).click();
   await page.keyboard.press('Escape');
-  // An output with no values yet, which the case does not monitor, reads grayed and can still be chosen.
+  // Only what is monitored is there to choose, though no run has given it values.
   const monitor = async () => (await mappingMenu(page, 'Bus', 'Color')).getByRole('group', { name: 'Monitor', exact: true });
   let outputs = await monitor();
-  await expect(outputs.getByRole('menuitemradio', { name: 'Vm', exact: true })).not.toHaveAttribute('data-muted');
-  await expect(outputs.getByRole('menuitemradio', { name: 'Vr', exact: true })).toHaveAttribute('data-muted', 'true');
+  await expect(outputs.getByRole('menuitemradio')).toHaveText(['Vm', 'Va']);
+  await page.keyboard.press('Escape');
+  await monitorSignals(page, 'Bus', 'Vr');
+  outputs = await monitor();
+  await expect(outputs.getByRole('menuitemradio')).toHaveText(['Vr', 'Vm', 'Va']);
+  await expect(outputs.locator('[data-muted]')).toHaveCount(0);
   await outputs.getByRole('menuitemradio', { name: 'Vr', exact: true }).click();
   expect(run.submitted()).toBe(0);
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await expect(page.getByRole('region', { name: 'Results', exact: true })).toBeVisible();
   await showTable(page, 'State');
   const grid = page.getByRole('grid', { name: 'Bus', exact: true });
@@ -611,6 +656,7 @@ test('a mapping of a recordable output waits for a run and the recording supplie
     return cells[heads.findIndex(head => head.trim() === 'Vr')];
   }).toMatch(/^-?\d/);
   await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
+  await monitorSignals(page, 'Bus', 'Vi');
   await mapBusColor(page, 'Monitor', 'Vi');
   const pending = await mappingRow(page, 'Bus', 'Color');
   await expect(pending).toHaveAttribute('title', 'Vi on next run');
@@ -619,20 +665,30 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await expect(outputs.getByRole('menuitemradio', { name: 'Vr', exact: true })).not.toHaveAttribute('data-muted');
   await expect(outputs.getByRole('menuitemradio', { name: 'Vi', exact: true })).toHaveAttribute('data-muted', 'true');
   await page.keyboard.press('Escape');
-  await page.getByRole('tab', { name: 'Results' }).click();
-  const results = page.getByRole('region', { name: 'Results', exact: true });
-  const time = results.getByRole('slider', { name: 'Simulation time' });
-  const position = await time.inputValue();
-  const canvas = await results.locator('canvas').elementHandle();
   const group = await editMapping(page, 'Bus', 'Color');
-  const extents = group.getByRole('combobox', { name: 'Extents' });
-  await expect(extents).toHaveValue('all');
+  await expect(group.getByRole('combobox', { name: 'Extents' })).toHaveValue('all');
   const curve = await openCurve(group);
   await expect(curve.getByText('No samples', { exact: true })).toBeVisible();
   await closeDialog(curve);
   await closeMappings(page);
   await mapBusColor(page, 'Derived', 'Frequency deviation (Hz)');
   await expect(pending).not.toHaveAttribute('title');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('a mapping of what a run recorded keeps its curve across extents and tabs, and the plot its place', async ({ page }) => {
+  await completedRun(page);
+  await openCase(page, small);
+  await runCase(page);
+  const results = page.getByRole('region', { name: 'Results', exact: true });
+  await expect(results).toBeVisible();
+  await mapBusColor(page, 'Derived', 'Frequency deviation (Hz)');
+  await page.getByRole('tab', { name: 'Results' }).click();
+  const time = results.getByRole('slider', { name: 'Simulation time' });
+  const position = await time.inputValue();
+  const canvas = await results.locator('canvas').elementHandle();
+  const group = await editMapping(page, 'Bus', 'Color');
+  const extents = group.getByRole('combobox', { name: 'Extents' });
   const dock = await openDock(page, 'Mappings');
   await expect(dock.locator('summary .c-ramp')).toHaveCount(0);
   await expect(dock.getByText('Least', { exact: true })).toHaveCount(0);
@@ -640,7 +696,7 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await expect(group.getByRole('checkbox')).toHaveCount(0);
   await expect(group.getByRole('radio')).toHaveCount(0);
   await expect(extents).toHaveValue('all');
-  await openCurve(group);
+  const curve = await openCurve(group);
   const ramp = curve.locator('.plot .c-ramp');
   const plot = curve.getByRole('button', { name: 'Mapping plot' });
   const chart = (await plot.boundingBox())!, bar = (await ramp.boundingBox())!;
@@ -687,11 +743,18 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await resultsTab.click();
   await expect(results).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
+});
 
+test('an elevation mapped by what a run recorded spans the whole run, or the time shown', async ({ page }) => {
+  await completedRun(page);
+  await openCase(page, small);
+  await runCase(page);
+  const tabs = page.getByRole('tablist', { name: 'Dock' });
+  const time = page.getByRole('region', { name: 'Results', exact: true }).getByRole('slider', { name: 'Simulation time' });
+  await expect(time).toBeVisible();
   const elevation = await mappingMenu(page, 'Bus', 'Elevation');
   await elevation.getByRole('group', { name: 'Monitor' }).getByRole('menuitemradio', { name: 'Vm', exact: true }).click();
   const panel = await editMapping(page, 'Bus', 'Elevation');
-  await expect(group).toBeVisible();
   await expect(panel.getByRole('combobox', { name: 'Extents' })).toHaveValue('all');
   const height = await openCurve(panel);
   await expect(height.locator('.xtick')).toHaveText(['0.7', '0.9', '1.1']);
@@ -702,7 +765,7 @@ test('a mapping of a recordable output waits for a run and the recording supplie
   await closeDialog(height);
   await panel.getByRole('combobox', { name: 'Extents' }).selectOption('shown');
   for (const [key, ticks] of [['Home', ['1', '1.05', '1.1']], ['End', ['0.7', '0.75', '0.8']]] as const) {
-    await resultsTab.click();
+    await tabs.getByRole('tab', { name: 'Results' }).click();
     await time.press(key);
     await tabs.getByRole('tab', { name: 'Mappings' }).click();
     await openCurve(panel);
@@ -730,30 +793,20 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await expect(details).toContainText('τ = 20 ms');
   await details.getByRole('button', { name: 'Close', exact: true }).click();
   const busColor = await mappingMenu(page, 'Bus', 'Color');
-  await expect(busColor.getByRole('group', { name: 'Derived' })).toHaveCount(0);
+  await expect(busColor.getByRole('group', { name: 'Derived' }).getByRole('menuitemradio')).toHaveText(['Bus frequency (Hz)', 'Frequency deviation (Hz)']);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   const dock = page.getByRole('region', { name: 'Results', exact: true });
-  const title = dock.getByRole('button', { name: /^Plot signal:/ });
-  await title.click();
-  const signals = dock.getByRole('menu', { name: 'Plot signal', exact: true });
-  await expect(signals.getByRole('menuitem', { name: 'Derived' })).toBeVisible();
+  const title = dock.getByRole('button', { name: /^Plot Y: / });
+  const values = await plotMenu(page, 'X');
+  await values.getByRole('menuitem', { name: 'Derived', exact: true }).click();
+  await expect(values.getByRole('menuitemradio', { name: /^Bus frequency\b/ })).toHaveAttribute('title', /^f₀ \+ /);
+  await expect(values.getByRole('menuitemradio', { name: /^Frequency deviation\b/ })).toBeVisible();
   await page.keyboard.press('Escape');
-  const values = await mappingMenu(page, 'Monitor', 'X');
-  const derived = values.getByRole('group', { name: 'Derived', exact: true });
-  await expect(derived).toBeVisible();
-  const frequency = derived.getByRole('menuitemradio', { name: 'Bus frequency (Hz)', exact: true });
-  await expect(frequency).toHaveAttribute('title', 'Bus frequency');
-  await expect(derived.getByRole('menuitemradio', { name: 'Frequency deviation (Hz)', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
-  const monitor = (await openDock(page, 'Mappings')).getByRole('group', { name: 'Monitor', exact: true });
-  await expect(monitor.locator('summary .c-action__label')).toHaveText(['X', 'Color']);
-  await openDock(page, 'Results');
-  await title.click();
-  await signals.getByRole('menuitem', { name: 'Derived' }).click();
-  await signals.getByRole('menuitemradio', { name: 'Bus frequency' }).click();
-  await expect(title).toHaveAccessibleName('Plot signal: Bus frequency (Hz)');
+  await plotSignal(page, 'Y', 'Bus frequency', 'Derived');
+  await expect(title).toHaveAccessibleName('Plot Y: Bus frequency (Hz)');
   await mapBusColor(page, 'Derived', 'Frequency deviation (Hz)');
   await page.getByRole('tab', { name: 'Results' }).click();
   await expect(dock.locator('canvas')).toHaveAttribute('aria-busy', 'false');
@@ -770,7 +823,7 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await page.route(runs, async route => { await waiting; await route.fallback(); }, { times: 1 });
   try {
     const started = page.waitForRequest(runs);
-    await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+    await runCase(page);
     await started;
     await expect(dock.locator('canvas')).toBeVisible();
     expect(await canvas.evaluate(node => node.isConnected)).toBe(true);
@@ -779,7 +832,7 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   } finally { release(); }
   await expect(title).toBeEnabled();
   expect(await canvas.evaluate(node => node.isConnected)).toBe(true);
-  await expect(title).toHaveAccessibleName('Plot signal: Bus frequency (Hz)');
+  await expect(title).toHaveAccessibleName('Plot Y: Bus frequency (Hz)');
   await expect(dock.locator('canvas')).toHaveAccessibleName(/Bus frequency plot \(Hz\)/);
   await expect(dock.locator('canvas')).toHaveAttribute('aria-busy', 'false');
   await expect(page.getByRole('button', { name: 'Dock', exact: true })).toBeEnabled();
@@ -803,8 +856,8 @@ test('shows partial class selections and estimated memory for sparse monitors in
   const panel = await openSolverFile(page, sparse);
   await expect(panel.getByRole('textbox')).toHaveCount(0);
   const estimate = panel.getByLabel('Estimated memory needed');
-  await expect(estimate).toHaveText('Est. Memory Needed ≈ 0.00242 MB');
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await expect(estimate).toHaveText('0.00242 MB');
+  await runCase(page);
   await expect.poll(run.submitted).toBe(1);
   expect(run.taken[0]?.monitors).toEqual({ Bus: { '1': ['Va', 'Vm'] } });
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
@@ -813,6 +866,6 @@ test('shows partial class selections and estimated memory for sparse monitors in
   const vm = panel.getByRole('button', { name: /^Vm\b/ });
   await expect(vm).toHaveAttribute('aria-pressed', 'mixed');
   await vm.click();
-  await expect(estimate).toHaveText('Est. Memory Needed ≈ 0.00323 MB');
+  await expect(estimate).toHaveText('0.00323 MB');
   await expect(vm).toHaveAttribute('aria-pressed', 'true');
 });

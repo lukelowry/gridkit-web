@@ -43,7 +43,7 @@ export function describe(plot: Plot | null) {
 }
 
 /** What the pointer is on: a series or a group of them, its values there by axis, and when that is. */
-export interface Readout {
+interface Readout {
   readonly label: string;
   readonly values: readonly string[];
   readonly at: string;

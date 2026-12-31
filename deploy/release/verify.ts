@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
+import { readFile, readdir } from 'node:fs/promises';
+import { extname, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { engineFiles, geography } from '../../app/build/assets.ts';
 import { buildId, version } from '../../app/version.ts';
 import web from '../cloudflare/web.json' with { type: 'json' };
+import { contentTypes } from '../content-types.ts';
 import type { manifest } from './manifest.ts';
 
 const [file, site] = process.argv.slice(2);
@@ -24,34 +24,23 @@ assert.match(page.headers.get('Cache-Control') ?? '', /\bno-transform\b/, 'serve
 const html = await page.text();
 assert.ok(html.includes('<title>GridKit Web</title>'), 'page title');
 assert.ok(html.includes('<meta property="og:title" content="GridKit Web"'), 'Open Graph title');
-assert.ok(html.includes(`<link rel="canonical" href="${webUrl.href}">`), 'canonical URL');
-assert.ok(html.includes(`<meta property="og:url" content="${webUrl.href}">`), 'Open Graph URL');
+assert.ok(html.includes(`<link rel="canonical" href="${webUrl.href}"`), 'canonical URL');
+assert.ok(html.includes(`<meta property="og:url" content="${webUrl.href}"`), 'Open Graph URL');
 const marker = `<meta name="gridkit-build" content="${expected}"`;
 assert.ok((await readFile(new URL('index.html', directory), 'utf8')).includes(marker), 'Wrong extracted web build');
 assert.ok(html.includes(marker), 'Expected deployed GridKit Web ' + expected);
-const map = await geography(directory);
-const background = await read(map.path);
-assert.equal(background.status, 200, map.path);
-assert.match(background.headers.get('Cache-Control') ?? '', /immutable/, map.path);
-assert.ok(map.bytes.equals(await background.bytes()), 'Deployed map differs from this build');
 const settings = await read('config.json');
 assert.equal(settings.status, 200, 'settings');
-const config = await settings.json();
 const built = JSON.parse(await readFile(new URL('config.json', directory), 'utf8'));
-assert.deepEqual(config, built, 'deployed settings match this build');
-const { solver } = config;
-const module = new URL(solver, webUrl);
-assert.equal(module.origin, webUrl.origin, 'same-origin WASM module');
-assert.match(release.web.wasm, /^sha256:[0-9a-f]{64}$/);
-assert.equal(solver, `engines/gridkit/${release.web.wasm.slice(7)}/DynamicSimulation.mjs`);
-const local = new URL(solver, directory);
-await Promise.all(Object.entries(engineFiles).map(async ([file, type]) => {
-  const response = await fetch(new URL(file, module));
-  assert.equal(response.status, 200, file);
-  assert.match(response.headers.get('Cache-Control') ?? '', /immutable/, file);
-  assert.match(response.headers.get('Content-Type')?.split(';')[0] ?? '', type, file);
-  const bytes = await readFile(new URL(file, local));
-  assert.ok(bytes.equals(await response.bytes()), file + ' differs from this build');
+assert.deepEqual(await settings.json(), built, 'deployed settings match this build');
+// The map and GridKit are among them.
+await Promise.all((await readdir(new URL('assets/', directory))).map(async name => {
+  const path = 'assets/' + name, response = await read(path), type = contentTypes[extname(name)];
+  assert.equal(response.status, 200, path);
+  assert.match(response.headers.get('Cache-Control') ?? '', /immutable/, path);
+  if (type) assert.match(response.headers.get('Content-Type')?.split(';')[0] ?? '', type, path);
+  assert.ok((await readFile(new URL(path, directory))).equals(await response.bytes()), path + ' differs from this build');
 }));
+assert.equal((await read('licenses/SuiteSparse/LICENSE.txt')).status, 200, 'licenses');
 assert.equal((await read('assets/nonexistent.js')).status, 404, 'missing asset');
 console.log(`Verified the application at ${webUrl}`);

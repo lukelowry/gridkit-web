@@ -27,14 +27,14 @@
 </div>
 
 <style>
-  nav { overflow: auto; padding: var(--spacing-sm) var(--spacing-xs); border-inline-end: 1px solid var(--color-border); background: var(--color-surface-2); }
+  nav { overflow: auto; padding: 0 var(--spacing-sm) var(--spacing-sm); }
   button { display: flex; align-items: center; gap: var(--spacing-sm); width: 100%; min-height: var(--control-height); padding: 0 var(--spacing-sm); text-align: left; color: var(--color-text-2); font: var(--type-compact); }
-  button[aria-current] { color: var(--color-primary-text); background: var(--color-selected); border-color: var(--color-selection-border); font-weight: 500; }
+  button[aria-current] { color: var(--color-primary-text); font-weight: 500; }
   button :global(svg), .picker :global(svg) { width: var(--option-icon-size); height: var(--option-icon-size); flex: none; }
   .picker { display: none; }
   @media (max-width: 767px) {
     nav { display: none; }
-    .picker { display: flex; flex: none; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-xs) var(--spacing-md); border-bottom: 1px solid var(--color-border); background: var(--color-surface-2); }
+    .picker { display: flex; flex: none; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-xs) var(--spacing-lg); }
     select { flex: 1; min-width: 0; }
   }
 </style>

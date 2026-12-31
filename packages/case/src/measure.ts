@@ -35,18 +35,17 @@ export function deviates({ output, basis }: Measure) {
   return basis !== 'value' || derivedOutput(output)?.band !== undefined;
 }
 
-/** Noise thresholds for change indicators and the minimum plot span. */
+/** Noise thresholds for change indicators. A plot spans at least a tenth of one. */
 const bands: Readonly<Record<string, Partial<Record<Basis, number>>>> = {
   [outputIds.voltage]: { change: 0.1, percent: 10 },
   [outputIds.angle]: { change: 0.5 },
 };
 export const defaultBand = ({ output, basis }: Measure) =>
   bands[output]?.[basis] ?? (basis === 'percent' ? 5 : derivedOutput(output)?.band ?? 1);
-/** Suppress solver noise on steady traces. Unknown quantities fit their data. */
-export function leastSpan({ output, basis }: Measure): number | null {
-  const derived = derivedOutput(recordedField(output));
-  const band = bands[output]?.[basis === 'value' ? 'change' : basis] ?? (basis === 'percent' ? undefined : derived?.band);
-  return band === undefined ? null : band / 10;
+/** Suppress solver noise on steady traces, which also keeps an axis to numbers its labels have room for. */
+export function leastSpan({ output, basis }: Measure): number {
+  const change = bands[output]?.change ?? derivedOutput(recordedField(output))?.band ?? 0.02;
+  return (basis === 'percent' ? bands[output]?.percent ?? 5 : change) / 10;
 }
 
 /**

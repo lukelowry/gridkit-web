@@ -1,6 +1,17 @@
 import { expect, it } from 'vitest';
 import { runOf, signal } from '../test/run.js';
-import { extentOf, valuesAt } from './measure.js';
+import { affine, extentOf, valuesAt, type Basis } from './measure.js';
+
+it('takes every basis as an offset and a positive scale, so a summary keeps its order', () => {
+  const at = (basis: Basis, reference: number, value: number) => { const { offset, scale } = affine(basis, reference); return (value - offset) * scale; };
+  expect(at('value', 2, 3)).toBe(3);
+  expect(at('change', 2, 3)).toBe(1);
+  expect(at('percent', 2, 3)).toBe(50);
+  // A negative reference still scales positively: a rise reads as a rise.
+  expect(at('percent', -2, -1)).toBe(50);
+  expect(affine('percent', -2).scale).toBeGreaterThan(0);
+  expect(at('percent', 0, 3)).toBeNaN();
+});
 
 it('measures ranges in packets, respecting reference, magnitude, duplicate times and gaps', async () => {
   const { run, columns } = await runOf({ others: ['a', 'b'] }, [0, 1, 1, 2], (row, column) => column === 'a' ? [1, 12, -2, NaN][row]! : 3 + row, { packetBytes: 24 });

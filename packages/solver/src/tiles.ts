@@ -14,7 +14,7 @@ export type Plan =
 /** How many bytes one batch reads of the run, and how many latkit keeps before they are archived. */
 export interface TileLimits { readonly packetBytes: number; readonly pendingBytes: number }
 /** What a reader applies next, after which it can draw each of `names` through that time. */
-export interface TileBatch { readonly updates: readonly LiveUpdate[]; readonly names: readonly string[]; readonly through: number }
+interface TileBatch { readonly updates: readonly LiveUpdate[]; readonly names: readonly string[]; readonly through: number }
 
 type Written = Record<string, Float32Array>;
 interface Field { from: number; readonly table: string; readonly columns: Int32Array; write(values: Float64Array, count: number): Written }

@@ -1,8 +1,8 @@
-import type { CaseIssue, ElementRef } from 'formats';
+import type { ElementRef } from 'formats';
 
 /** What a dialog over the page shows. */
 export type Shown = { readonly kind: 'preferences' | 'tutorials' | 'case' | 'export' }
-  | { readonly kind: 'issues'; readonly issues: readonly CaseIssue[] } | { readonly kind: 'element'; readonly ref: ElementRef };
+  | { readonly kind: 'element'; readonly ref: ElementRef };
 
 /** The dialogs over the page. The last opened is on top. */
 export class Dialogs {

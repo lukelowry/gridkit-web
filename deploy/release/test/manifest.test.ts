@@ -11,17 +11,13 @@ it('ties the checked web build to the release commit', ({ onTestFinished }) => {
   const dir = mkdtempSync(join(tmpdir(), 'gridkit-release-'));
   onTestFinished(() => rmSync(dir, { recursive: true }));
   const write = (name: string, data: string) => writeFileSync(join(dir, name), data);
-  const revision = 'a'.repeat(40), digest = 'b'.repeat(64);
+  const revision = 'a'.repeat(40);
   write('index.html', '<meta name="gridkit-build" content="' + version + '+' + revision.slice(0, 12) + '">');
-  const configure = (solver: string) => write('config.json', JSON.stringify({ solver }));
-  configure('engines/gridkit/' + digest + '/DynamicSimulation.mjs');
   write('gridkit-web.zip', 'web');
 
   const checked = manifest(dir, dir, revision);
-  expect(checked.web).toEqual({ sha256: hash('sha256', 'web'), wasm: 'sha256:' + digest });
+  expect(checked.web).toEqual({ sha256: hash('sha256', 'web') });
   write('gridkit-web.zip', 'changed');
   expect(manifest(dir, dir, revision)).not.toEqual(checked);
   expect(() => manifest(dir, dir, 'c'.repeat(40))).toThrow('Wrong web build');
-  configure('engines/gridkit/develop/DynamicSimulation.mjs');
-  expect(() => manifest(dir, dir, revision)).toThrow('digest');
 });

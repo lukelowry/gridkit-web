@@ -7,8 +7,12 @@ import type { Workspace } from '../workspace.svelte.js';
 
 const sample = new URL('./sample.case.json', import.meta.url).href;
 
+/** Whether the browser compiles beside the page. One that stops it for each program, as Firefox, had better as a case opens than while one is chosen. */
+const compilesBeside = () => !!document.createElement('canvas').getContext('webgl2')?.getExtension('KHR_parallel_shader_compile');
+
 /** Draws a small case and a run of it off screen, so the GPU has compiled what they draw with before the first case opens. `life` ends it. */
 export async function warm(workspace: Workspace, life: AbortSignal) {
+  if (!compilesBeside()) return;
   const signal = renderSignal(life), { appearance, preferences, preferences: { value } } = workspace;
   const [gpu, file] = await Promise.all([latkit(signal), fetch(sample, { signal }).then(response => response.blob())]);
   const opened = await workspace.read(new File([file], 'sample.case.json'), signal), { document } = opened;
@@ -16,7 +20,7 @@ export async function warm(workspace: Workspace, life: AbortSignal) {
   try {
     const drawings = (['earth', 'plane'] as const).map(coordinates => new Network({
       opened, appearance, preferences: { ...preferences, value: { ...value, coordinates } },
-      site: () => workspace.site, state: () => null, partition: () => null, run: () => null,
+      site: () => workspace.site, state: () => null, partition: () => null, run: () => null, monitored: () => new Map(),
     }));
     const [{ look, map }] = drawings as [Network], geography = map && await loadGeography(map.url);
     const networks = drawings.flatMap(network => [null, [{ table: quantity.scope, output: quantity.output }]].map(recorded => network.draw({ recorded, geography })));

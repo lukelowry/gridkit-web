@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { small, completedRun } from './fixtures/completed-run.js';
-import { caseCommand, dockOptions, inputMenu, json, packed, mappingMenu, openDock, openFiles, closeDialog, closeMappings, editMapping, showSection } from './app.js';
+import { caseCommand, dockOptions, inputMenu, json, packed, mappingMenu, openDock, openFiles, closeDialog, closeMappings, editMapping, showSection, runCase } from './app.js';
 
 /** Every service's first answer is in, so the welcome page shows what is there. */
 const settled = (page: Page) => page.waitForFunction(() => performance.getEntriesByName('gridkit:services').length);
@@ -81,12 +81,9 @@ test('the case menu opens the first state and partition, runs with them and clea
   const buffer = await readFile(await saved.path());
   expect(buffer).toEqual(cut.buffer);
   await pickInputs(page, 'Partition', { ...cut, buffer });
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await expect.poll(run.submitted).toBe(1);
-  expect(run.taken[0]).toMatchObject({
-    state_file: expect.stringMatching(/^[0-9a-f]{64}\.state\.msgpack$/),
-    partition_file: expect.stringMatching(/^[0-9a-f]{64}\.partition\.msgpack$/),
-  });
+  expect(run.taken[0]).toMatchObject({ state_file: 'study.state.msgpack', partition_file: 'study.partition.msgpack' });
   const states = await inputMenu(page, 'State');
   await expect(states.getByRole('menuitemradio')).toHaveText(['None', 'peak', 'winter']);
   await states.getByRole('menuitemradio', { name: 'None' }).click();
@@ -161,9 +158,9 @@ test('lists every case of the library by folder, finds one by what it starts fro
   await expect(chosen).toBeHidden();
   await expect(page.getByRole('menuitem', { name: /^State/ })).toBeFocused();
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await expect.poll(run.submitted).toBe(1);
-  expect(run.taken[0]).toMatchObject({ tmax: 10, state_file: expect.stringMatching(/^[0-9a-f]{64}\.state\.msgpack$/) });
+  expect(run.taken[0]).toMatchObject({ tmax: 10, state_file: 'study.state.msgpack' });
   expect(run.files()).toBe(2);
   expect(reads).not.toContain('cases/IEEE/IEEE39/states/IEEE39.peak.state.msgpack');
   expect(reads).toContain('cases/IEEE/IEEE39/states/IEEE39.state.msgpack');
@@ -236,7 +233,7 @@ test('downloaded case, state and solver files reopen together under their origin
   const model = await download('Download case');
   await inputMenu(page, 'State');
   const from = await download('Download state');
-  await page.getByRole('button', { name: 'Run simulation', exact: true }).click();
+  await runCase(page);
   await dockOptions(page, 'Results');
   const solver = await download("Download run's solver file");
   expect([model.name, from.name, solver.name]).toEqual(['regional.case.msgpack', 'regional.state.msgpack', 'regional.solver.json']);
@@ -300,7 +297,7 @@ test('collections keep their order, scope search and retain the selection when r
   await button.click();
   await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveText('Mixed Systems');
   await menu.getByRole('menuitemradio', { name: 'Favorites' }).click();
-  await expect(dialog.getByText('No matching cases.')).toBeVisible();
+  await expect(dialog.getByText('No matching cases')).toBeVisible();
   await search.clear();
   await expect(rows).toHaveText(['TwoArea']);
   await button.click();
@@ -335,7 +332,7 @@ test('loads one index per visit and none on startup', async ({ page }) => {
 });
 
 test('a UI without a library offers none', async ({ page }) => {
-  await page.route('**/config.json', route => route.fulfill({ json: { solver: 'engines/gridkit/DynamicSimulation.mjs', library: null } }));
+  await page.route('**/config.json', route => route.fulfill({ json: { library: null } }));
   await page.goto('/');
   await settled(page);
   await expect(page.getByRole('button', { name: 'Open files…', exact: true })).toBeVisible();
@@ -350,7 +347,7 @@ test('shows a library that cannot be reached in the words given, and lists it on
   await expect(dialog.getByRole('alert')).toHaveText(/Cannot reach the library service at https:\/\/library\.example\./);
   reachable = true;
   await dialog.getByRole('button', { name: 'Try again', exact: true }).click();
-  await expect(dialog.getByText('No cases here.')).toBeVisible();
+  await expect(dialog.getByText('No cases here')).toBeVisible();
   await dialog.getByRole('button', { name: 'Close library' }).click();
   await expect(page.getByRole('button', { name: 'Open from library…', exact: true })).toBeFocused();
 });

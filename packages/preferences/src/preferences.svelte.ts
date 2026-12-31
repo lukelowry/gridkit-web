@@ -25,13 +25,6 @@ export interface Preferences<F extends Fields> {
   /** Keeps `values`. One set back to its default is no longer this browser's own; one its schema refuses throws. */
   set(values: Partial<Values<F>>): void;
   reset(keys: readonly (keyof F)[]): void;
-  /** A copy to edit, which changes nothing until it is applied. */
-  draft(): Draft<F>;
-}
-export interface Draft<F extends Fields> extends Preferences<F> {
-  /** Whether applying it would change anything. */
-  readonly changed: boolean;
-  apply(): void;
 }
 
 const storageKey = 'gridkit.preferences';
@@ -44,11 +37,19 @@ function stored(storage: Pick<Storage, 'getItem'>): Record<string, unknown> {
   } catch { return {}; }
 }
 
-interface Kept<F extends Fields> { own: Partial<Values<F>>; keep(own: Partial<Values<F>>): string }
-
-function preferencesOf<F extends Fields>(fields: F, site: () => Partial<Values<F>>, { own: initial, keep }: Kept<F>): Preferences<F> & { replace(own: Partial<Values<F>>): void } {
+/**
+ * What the browser keeps of `fields`, over what the site sets for them. A stored value its field cannot read is dropped, and the
+ * rest are kept.
+ */
+export function createPreferences<F extends Fields>(fields: F, storage: Pick<Storage, 'getItem' | 'setItem'>,
+  site: () => Partial<Values<F>> = () => ({})): Preferences<F> {
   type Key = keyof F & string;
-  let own = $state.raw(initial), issue = $state('');
+  const read = (): Record<string, unknown> => Object.fromEntries(Object.entries(stored(storage)).flatMap(([key, value]) => {
+    const parsed = Object.hasOwn(fields, key) ? fields[key]!.schema.safeParse(value) : undefined;
+    return parsed?.success ? [[key, parsed.data]] : [];
+  }));
+  let saved = read() as Partial<Values<F>>;
+  let own = $state.raw(saved), issue = $state('');
   const value = {} as { -readonly [K in keyof F]: Values<F>[K] }, base = {} as typeof value;
   for (const key of Object.keys(fields) as Key[]) {
     const { initial, over } = fields[key]!;
@@ -59,14 +60,24 @@ function preferencesOf<F extends Fields>(fields: F, site: () => Partial<Values<F
     Object.defineProperty(base, key, { enumerable: true, get: () => given });
     Object.defineProperty(value, key, { enumerable: true, get: () => held });
   }
+  /** Writes what changed, and says why it could not. */
+  function keep() {
+    const changed = Object.keys(fields).filter(key => !same(own[key], saved[key]));
+    if (!changed.length) return '';
+    // Another page may have kept other choices since, so only those changed here are written over what is there.
+    const kept = read();
+    for (const key of changed) if (Object.hasOwn(own, key)) kept[key] = own[key]; else delete kept[key];
+    try { storage.setItem(storageKey, JSON.stringify(kept)); saved = own; return ''; }
+    catch { return 'Settings could not be saved.'; }
+  }
   function replace(next: Partial<Values<F>>) {
     // In the fields' own order, so the same choices made in another order are the same.
     own = Object.fromEntries((Object.keys(fields) as Key[]).flatMap(key =>
       Object.hasOwn(next, key) && !same(next[key], fields[key]!.over ? fields[key]!.initial : base[key]) ? [[key, next[key]]] : [])) as Partial<Values<F>>;
-    issue = keep(own);
+    issue = keep();
   }
   return {
-    value, base, replace,
+    value, base,
     get own() { return own; },
     get issue() { return issue; },
     modified: key => Object.hasOwn(own, key) && !same(value[key], base[key]),
@@ -78,35 +89,5 @@ function preferencesOf<F extends Fields>(fields: F, site: () => Partial<Values<F
       for (const key of keys) delete next[key];
       replace(next);
     },
-    draft() {
-      const from = own;
-      const draft = preferencesOf(fields, site, { own: from, keep: () => '' });
-      return Object.defineProperties({ apply: () => replace(draft.own) }, {
-        ...Object.getOwnPropertyDescriptors(draft),
-        changed: { get: () => !same(draft.own, from) },
-      }) as unknown as Draft<F>;
-    },
   };
-}
-
-/**
- * What the browser keeps of `fields`, over what the site sets for them. A stored value its field cannot read is dropped, and the
- * rest are kept.
- */
-export function createPreferences<F extends Fields>(fields: F, storage: Pick<Storage, 'getItem' | 'setItem'>,
-  site: () => Partial<Values<F>> = () => ({})): Preferences<F> {
-  const own = Object.fromEntries(Object.entries(stored(storage)).flatMap(([key, value]) => {
-    const read = Object.hasOwn(fields, key) ? fields[key]!.schema.safeParse(value) : undefined;
-    return read?.success ? [[key, read.data]] : [];
-  })) as Partial<Values<F>>;
-  let saved = JSON.stringify(own);
-  return preferencesOf(fields, site, {
-    own,
-    keep(own) {
-      const text = JSON.stringify(own);
-      if (text === saved) return '';
-      try { storage.setItem(storageKey, text); saved = text; return ''; }
-      catch { return 'Settings applied but could not be saved.'; }
-    },
-  });
 }

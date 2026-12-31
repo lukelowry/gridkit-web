@@ -1,6 +1,6 @@
 <script lang="ts">
   import { eventTypes, issueLabel } from 'formats';
-  import type { ComponentProps } from 'svelte';
+  import type { ComponentProps, Snippet } from 'svelte';
   import { getNotices, mark } from 'ui';
   import DockPanel from 'ui/DockPanel.svelte';
   import Icon from 'ui/Icon.svelte';
@@ -11,8 +11,10 @@
   import Recording from './Recording.svelte';
   import SolverFields from './SolverFields.svelte';
 
-  let { study, plan, active, side, collapsed = $bindable(false), ...dock }: {
+  let { study, plan, runner, active, side, collapsed = $bindable(false), ...dock }: {
     study: StudyEditor; plan: MonitorPlan;
+    /** What runs it. */
+    runner: Snippet;
     /** Whether its tab is the one shown: only then is it said what is wrong with the settings. */
     active: boolean; collapsed?: boolean;
   } & Pick<ComponentProps<typeof DockPanel>, 'side' | 'movable' | 'onmove' | 'onclose'> = $props();
@@ -36,6 +38,7 @@
 </script>
 
 <DockPanel {...dock} label="Config" {side} bind:collapsed>
+  <div class="c-toolbar"><SolverFields {study} group="Run" />{@render runner()}</div>
   <div class="form property-list c-scroll-region">
     <div class="sections">
       <div role="group" aria-label="Events">
@@ -48,15 +51,16 @@
             disabled={!study.events.length || !study.events.every(event => event.editable)} onclick={() => study.sortEvents()}><Icon name="sort" /></button>
         </div></div>
         {#if study.eventsIssue}<p role="alert">{study.eventsIssue}</p>
-        {:else if !study.events.length}<p class="property-empty">No scheduled events.</p>{/if}
-        {#each study.events as event, index (index)}<EventRow {study} {event} {index} onremove={() => remove(index)} />{/each}
+        {:else if !study.events.length}<p class="property-empty">No scheduled events</p>{/if}
+        <div class="events">
+          {#if study.events.length}<div class="heads" aria-hidden="true"><span>Time<span class="field-unit">s</span></span><span>Action</span><span class="element">Element</span></div>{/if}
+          {#each study.events as event, index (index)}<EventRow {study} {event} {index} onremove={() => remove(index)} />{/each}
+        </div>
       </div>
-      <div role="group" aria-label="Results">
-        <div class="property-heading"><h3>Results</h3></div>
-        <output aria-label="Estimated memory needed">
-          {#if plan.bytes !== null}Est. Memory Needed ≈ {megabytes.format(plan.bytes / 1_000_000)} MB{/if}
-        </output>
-        <SolverFields {study} group="Results" />
+      <div role="group" aria-label="Signals">
+        <div class="property-heading"><h3>Signals</h3>
+          <output aria-label="Estimated memory needed" title="Estimated memory needed">{#if plan.bytes !== null}{megabytes.format(plan.bytes / 1_000_000)} MB{/if}</output></div>
+        <SolverFields {study} group="Signals" />
         <Recording {plan} />
       </div>
       <div role="group" aria-label="Integration">
@@ -68,14 +72,24 @@
 </DockPanel>
 
 <style>
-  .form { flex: 1; padding: var(--spacing-xs) var(--spacing-md) var(--spacing-md); }
+  .c-toolbar { justify-content: space-between; }
+  .c-toolbar > :global(.property-row) { display: flex; gap: var(--spacing-sm); min-height: 0; padding: 0; }
+  .c-toolbar :global(.property-control) { inline-size: 5.5rem; }
+  /* The gutter its scroll bar keeps is part of its right edge. */
+  .form { flex: 1; padding: 0 var(--spacing-2xs) var(--spacing-lg) var(--spacing-md); }
+  @media (any-pointer: coarse) { .form { padding-inline-end: var(--spacing-md); scrollbar-gutter: auto; } }
   .sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-md); align-items: start; }
   .sections > * { min-width: 0; container: settings / inline-size; }
   @container property-sheet (min-width: 64rem) {
     .sections { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--spacing-xl); }
   }
   .actions { display: flex; align-items: center; gap: var(--spacing-xs); }
-  .property-empty { margin: var(--spacing-xs) 0; }
-  output { display: flex; align-items: center; min-height: var(--control-height); color: var(--color-text-2);
-    font: var(--type-compact); font-variant-numeric: tabular-nums; }
+  /* The events are a table: heads once, and a line each. */
+  .events { --event-columns: 4.5rem minmax(0, 1fr) minmax(0, 1fr) var(--control-height); display: grid; gap: var(--spacing-xs); }
+  .heads { display: grid; grid-template-columns: var(--event-columns); gap: var(--spacing-compact); color: var(--color-text-3); font: var(--type-caption); }
+  @container settings (max-width: 20rem) {
+    .events { --event-columns: minmax(0, 1fr) minmax(0, 1fr) var(--control-height); }
+    .element { display: none; }
+  }
+  output { color: var(--color-text-3); font: var(--type-compact); font-variant-numeric: tabular-nums; }
 </style>

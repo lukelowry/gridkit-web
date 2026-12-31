@@ -6,10 +6,10 @@
   import { curveValue, extentOf, type Anchor, type Curve } from './curve.js';
   import { nearestInput, outputsOf, pathOf, position, span, trace } from './curve-plot.js';
   import { centered } from './defaults.js';
-  import { time, type AutoExtent, type MappingRow } from './rows.js';
+  import { time, type AutoExtent, type EditedMapping } from './rows.js';
 
   let { row, curve, extent, suffix, percent, gradient, onchange, onclose }: {
-    row: MappingRow; curve: Curve;
+    row: EditedMapping; curve: Curve;
     /** What to measure while the curve's extents are automatic. */
     extent: AutoExtent | null;
     /** The outputs' unit, and whether they are fractions. A palette reads its fraction. */

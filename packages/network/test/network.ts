@@ -1,12 +1,13 @@
 import type { OpenCase, OpenState } from 'case';
 import { openTestCase } from 'case/test/case.ts';
-import type { Partition } from 'formats';
+import { targetKey, type Partition } from 'formats';
 import { packedFile } from 'formats/test/files.ts';
 import { Tiles } from 'latkit';
 import { Appearance, appearanceFields, createPreferences, type Values } from 'preferences';
 import { rendererFields } from 'renderer';
 import { networkFields } from '../src/fields.js';
 import { Network, type NetworkInput } from '../src/network.svelte.js';
+import { marks, type Mark } from '../src/marks.js';
 import type { MapStyle } from '../src/geography.js';
 import { siteSettings, type NetworkSite } from '../src/site.js';
 
@@ -27,16 +28,20 @@ export function testSettings(settings: Settings = {}, site: NetworkSite = {}) {
   return { preferences, appearance };
 }
 
+/** Outputs of the marks, as a run or what is monitored gives them. */
+export const outputsOf = (outputs: Partial<Record<Mark, readonly string[]>>) =>
+  new Map((Object.entries(outputs) as [Mark, readonly string[]][]).map(([mark, names]) => [targetKey(marks[mark].target), new Set(names)]));
+
 /** How `source` is drawn, with the state and partition given, under `settings` and the site's own. */
-export async function testNetwork({ source, state, partition, settings, site = {}, maps = {}, run = null }: {
+export async function testNetwork({ source, state, partition, settings, site = {}, maps = {}, run = null, monitored = { buses: ['Va', 'Vm', 'busFrequency', 'frequencyDeviation'], branches: ['p1'] } }: {
   source?: unknown; state?: object; partition?: object; settings?: Settings; site?: NetworkSite; maps?: Readonly<Record<string, MapStyle>>;
-  run?: ReturnType<NetworkInput['run']>;
+  run?: ReturnType<NetworkInput['run']>; monitored?: Parameters<typeof outputsOf>[0];
 } = {}) {
   const opened = await openTestCase(source), read = { state: null as OpenState | null, partition: null as Partition | null };
   if (state) read.state = await openState(opened, state);
   if (partition) read.partition = (await opened.openPartition(packedFile('test.partition.msgpack', partition), signal)).value;
   const own = testSettings(settings, site);
-  const network = new Network({ opened, ...own, site: () => ({ network: site, geography: maps }), run: () => run, state: () => read.state, partition: () => read.partition });
+  const network = new Network({ opened, ...own, site: () => ({ network: site, geography: maps }), run: () => run, monitored: () => outputsOf(monitored), state: () => read.state, partition: () => read.partition });
   /** The panel's row of a property, such as `buses/color`. */
   const row = (key: string) => network.groups.flatMap(({ rows }) => rows).find(row => row.key === key)!;
   return { opened, network, row, read, ...own };

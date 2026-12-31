@@ -63,13 +63,13 @@ function eventCommands({ opened, study, blocker, run }: CaseSession, { host }: W
   ];
 }
 
-const tableLabels: Readonly<Record<TableName, string>> = { model: 'Model', state: 'State' };
+const tableCommands: Readonly<Record<TableName, string>> = { parameters: 'Show parameters', state: 'Show state' };
 /** An element's menu: what it runs alone, the tables that list it besides the one it opened `from`, and its properties. */
 export function elementMenu(workspace: Workspace, session: CaseSession, ref: ElementRef, from: TableName | null) {
   const { views, opened } = session, row = opened.document.get(ref)!;
   const groups: Command[][] = [
     eventCommands(session, workspace, ref),
-    views.listing(row).filter(table => table !== from).map(table => ({ label: `Show in ${tableLabels[table]}`, icon: table, run: () => {
+    views.listing(ref).filter(table => table !== from).map(table => ({ label: tableCommands[table], icon: table, run: () => {
       views.reveal(table, ref);
       workspace.host.focus('model');
     } })),

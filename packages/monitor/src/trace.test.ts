@@ -1,34 +1,47 @@
 import ieee39 from '../../../library/cases/IEEE39/IEEE39.case.json';
 import { loadTestLatkit } from 'solver/test/latkit.ts';
 import { linearCurve } from 'mapping';
-import type { Quantity } from 'run';
+import { recordableOf, type Quantity, type Recordable } from 'run';
 import { beforeAll, expect, it } from 'vitest';
 import { testRuns } from '../test/run.js';
 import { monitorOptions } from './options.js';
-import { bandOf, canColor, colorMapping, colorScale, displayOf, keysOf, quantityLabel, scaleKey, signalMenu, traced, traceOf, traceTitle, type Trace } from './trace.js';
+import { bandOf, canColor, colorMapping, colorScale, displayOf, keysOf, outputLabel, outputMenu, recordedOf, scaleKey, traced, traceOf, usual, type Trace } from './trace.js';
 
 const branch = String(ieee39.devices.find(device => device.class === 'Branch')!.id), machine = ieee39.devices.find(device => device.class.startsWith('Gen'))!;
-let quantities: readonly Quantity[], named: (output: string, scope?: string) => Quantity;
+let quantities: readonly Quantity[], recordable: readonly Recordable[], named: (output: string, scope?: string) => Quantity;
 beforeAll(async () => {
   await loadTestLatkit();
-  const { simulation, start } = testRuns(ieee39, [{ class: 'Bus', variables: ['Va', 'Vm'], ids: ['1', '2'] },
+  const { simulation, start, document } = testRuns(ieee39, [{ class: 'Bus', variables: ['Va', 'Vm'], ids: ['1', '2'] },
     { class: 'Branch', variables: ['p1'], ids: [branch] }, { class: machine.class, variables: ['p1'], ids: [String(machine.id)] }]);
   const { run } = await start(0);
   ({ quantities } = run);
+  recordable = recordableOf(document);
   named = (output, scope = 'Bus') => quantities.find(quantity => quantity.output === output && quantity.scope === scope)!;
   simulation.close();
 });
 const over = (y: Quantity | null, rest: Partial<Trace> = {}): Trace => ({ x: null, y, color: null, basis: 'value', ...rest });
 
 it('shows bus voltage until told otherwise, and restores by name what a run records', () => {
-  const nothing = { x: null, y: null, color: null, basis: 'value' } as const;
-  expect(traceOf(nothing, quantities)).toEqual(over(named('Vm')));
-  expect(traceOf(nothing, quantities.filter(({ output }) => output !== 'Vm')).y).toBe(quantities[0]);
-  expect(traceOf(nothing, [])).toEqual(over(null));
+  expect(traceOf(usual, quantities)).toEqual(over(named('Vm')));
+  expect(traceOf(usual, quantities.filter(({ output }) => output !== 'Vm')).y).toBe(quantities[0]);
+  expect(traceOf(usual, [])).toEqual(over(null));
   const trace = over(named('Vm'), { x: named('Va'), color: named('busFrequency'), basis: 'percent' });
   expect(traceOf(keysOf(trace), quantities)).toEqual(trace);
   // What another run does not record leaves the rest.
   expect(traceOf(keysOf(trace), quantities.filter(({ output }) => output !== 'Va' && output !== 'busFrequency'))).toEqual(over(named('Vm'), { basis: 'percent' }));
+});
+
+it('holds what a run has yet to record, and draws none of it', () => {
+  const later = (output: string, scope = 'Bus') => recordable.find(each => each.output === output && each.scope === scope)!;
+  // A run gives its outputs the same keys, so a choice made before it is of what it records.
+  expect(quantities.filter(({ scope }) => scope !== machine.class).map(({ key }) => key)).toEqual(recordable.filter(({ key }) => quantities.some(quantity => quantity.key === key)).map(({ key }) => key));
+  expect(traceOf(usual, recordable).y).toBe(later('Vm'));
+  const real = later('Vr'), chosen = traced(over(named('Vm')), { y: real })!;
+  expect([chosen.y, recordedOf(chosen)]).toEqual([real, null]);
+  expect(recordedOf({ ...chosen, y: named('Vm'), x: real })).toBeNull();
+  // Its lines draw without a color that is not there.
+  expect(recordedOf({ ...chosen, y: named('Vm'), color: real })).toEqual(over(named('Vm')));
+  expect([canColor(over(named('Vm')), real), canColor(over(named('Vm')), later('p2', 'Branch'))]).toEqual([true, false]);
 });
 
 it('moves time between axes, and keeps only quantities the lines share', () => {
@@ -76,19 +89,18 @@ it('keeps colors by the quantity as measured, wherever it is drawn', () => {
   expect(colorMapping(scale, { ...options, colors: { [scaleKey(scale)]: own } }, '')).toMatchObject({ palette: 'magma', curve: own.curve });
 });
 
-it('names a plot, and lists quantities by class with what the solver derives apart', () => {
-  const voltage = named('Vm'), frequency = named('busFrequency'), power = named('p1', 'Branch');
-  expect(traceTitle(over(null), [])).toBe('Results');
-  expect(traceTitle(over(voltage), quantities)).toBe('Vm');
-  expect(traceTitle({ ...over(null), x: voltage }, quantities)).toBe('Time vs Vm');
-  expect(traceTitle(over(frequency, { x: voltage, basis: 'percent' }), quantities)).toBe('Bus frequency (%) vs Vm');
+it('names an output, and lists outputs by class with what the solver derives apart', () => {
+  const voltage = named('Vm'), power = named('p1', 'Branch');
+  expect(outputLabel(quantities, voltage)).toBe('Vm');
+  expect(outputLabel(quantities, named('busFrequency'), 'percent')).toBe('Bus frequency (%)');
   // Two classes record an output of this name.
-  expect(quantityLabel(quantities, power)).toBe('Branch p1');
-  const chosen: (Quantity | null)[] = [], menu = signalMenu(quantities, over(voltage), y => chosen.push(y));
-  expect(menu.map(({ label, mark }) => [label, mark])).toEqual([['Bus', 'results:Bus'], ['Branch', 'results:Branch'], [machine.class, 'results:' + machine.class], ['Derived', 'results:Derived']]);
-  expect(menu[0]).toMatchObject({ count: 2, selected: true, groups: [[{ label: 'Va', checked: false }, { label: 'Vm', checked: true, mark: 'results:Bus/Vm' }]] });
-  const time = signalMenu(quantities, over(voltage, { x: named('Va') }), y => chosen.push(y))[0]!;
-  expect(time).toMatchObject({ label: 'Time', checked: false });
-  if ('run' in time) time.run();
-  expect(chosen).toEqual([null]);
+  expect(outputLabel(quantities, power)).toBe('Branch p1');
+  const chosen: Recordable[] = [], menu = outputMenu('x', quantities, voltage, { takes: ({ scope }) => scope === 'Bus', later: ({ output }) => output === 'Va', choose: output => chosen.push(output) });
+  expect(menu.map(item => [item.label, 'mark' in item && item.mark, 'disabled' in item && item.disabled])).toEqual([['Bus', 'plot:x/Bus', false], ['Branch', 'plot:x/Branch', true],
+    [machine.class, 'plot:x/' + machine.class, true], ['Derived', 'plot:x/Derived', false]]);
+  expect(menu[0]).toMatchObject({ count: 2, selected: true, groups: [[{ label: 'Va', checked: false, muted: true, description: expect.stringContaining('Va on next run') },
+    { label: 'Vm', checked: true, muted: false, mark: 'plot:x/Bus/Vm' }]] });
+  const [bus] = menu, items = bus && 'groups' in bus && Array.isArray(bus.groups) ? bus.groups.flat() : [];
+  for (const item of items) item.run();
+  expect(chosen).toEqual([named('Va'), voltage]);
 });

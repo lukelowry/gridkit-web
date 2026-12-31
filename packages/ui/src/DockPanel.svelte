@@ -30,7 +30,7 @@
 
 <section class={['dock-panel', side]} aria-label={label}>
   <div class="dock-toolbar" bind:offsetHeight={toolbarHeight}>
-    <OptionsMenu label={label + ' options'} groups={menu} {@attach mark(name)} />
+    <OptionsMenu label={label + ' options'} groups={menu} class="c-on-chrome" {@attach mark(name)} />
   </div>
   <div class="dock-content" hidden={collapsed && side === 'bottom'}>{@render children()}</div>
 </section>
@@ -38,10 +38,7 @@
 <style>
   .dock-panel { display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; height: 100%;
     container: dock / inline-size; background: var(--color-surface-1); font: var(--type-compact); }
-  .bottom { border-top: 1px solid var(--color-border); }
-  .right { border-left: 1px solid var(--color-border); }
   .dock-toolbar { display: flex; flex: none; align-items: center; justify-content: flex-end;
-    min-block-size: var(--workspace-header-height); padding-inline-end: var(--spacing-xs);
-    border-bottom: 1px solid var(--color-border); background: var(--color-surface-2); }
+    min-block-size: var(--workspace-header-height); padding-inline-end: var(--spacing-xs); background: var(--color-chrome); }
   .dock-content { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
 </style>

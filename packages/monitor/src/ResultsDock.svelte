@@ -5,18 +5,20 @@
   import type { TimeRange } from 'solver';
   import { tick, untrack, type ComponentProps } from 'svelte';
   import { mark, type Command, type MenuItem } from 'ui';
+  import { monitoredNext } from 'mapping';
   import DockPanel from 'ui/DockPanel.svelte';
+  import Icon from 'ui/Icon.svelte';
   import IconButton from 'ui/IconButton.svelte';
-  import Menu from 'ui/Menu.svelte';
   import type { Monitor } from './monitor.svelte.js';
   import type { MonitorOptions, MonitorSettings } from './options.js';
+  import PlotMappings from './PlotMappings.svelte';
   import ResultsPlot from './ResultsPlot.svelte';
-  import { signalMenu, traceTitle } from './trace.js';
-  import YAxis from './YAxis.svelte';
 
-  let { monitor, origin, downloads, ondiscard, collapsed = $bindable(false), controls = $bindable(0), side, movable, onmove, onclose, ...pointed }: {
+  let { monitor, onstop, origin, downloads, ondiscard, collapsed = $bindable(false), controls = $bindable(0), side, movable, onmove, onclose, ...pointed }: {
     /** One with a run to show. */
     monitor: Monitor;
+    /** Stops the run, while it can be. */
+    onstop: (() => void) | undefined;
     /** What the results came from, where a run now would start elsewhere; '' otherwise. */
     origin: string;
     /** What of the run can be saved. */
@@ -28,7 +30,7 @@
     selected: ElementRef | null; hovered: ElementRef | null;
   } & Pick<ComponentProps<typeof ResultsPlot>, 'onhover' | 'onselect' | 'onopen' | 'onmenu'>
     & Pick<ComponentProps<typeof DockPanel>, 'side' | 'movable' | 'collapsed' | 'onmove' | 'onclose'> = $props();
-  const { options, trace, plot, quantities } = $derived(monitor), run = $derived(monitor.run!), { clock, recording } = $derived(run);
+  const { options, trace, plot } = $derived(monitor), run = $derived(monitor.run!), { clock, recording } = $derived(run);
 
   const follows = { '': 'Fixed', trail: 'Trail', grow: 'Grow', page: 'Page', center: 'Center' } as const;
   /** A few common values and the one drawn with, as a site may set any. */
@@ -51,7 +53,6 @@
         { label: 'Width', items: presets([1, 1.5, 2, 3], options.width).map(width => ({ label: `${width} px`, checked: options.width === width, run: set({ width }) })) },
         { label: 'Interpolation', items: choose('interpolation', { linear: 'Linear', stepBefore: 'Step before', stepAfter: 'Step after' }, !!trace.x) },
       ] },
-      { label: 'Y axis', panel: yAxis, width: 280 },
       { label: 'Time range', icon: 'next', detail: follows[options.follow ?? ''], groups: [
         Object.entries(follows).map(([follow, label]) =>
           ({ label, checked: (options.follow ?? '') === follow, disabled: !!trace.x, run: set({ follow: (follow || null) as MonitorOptions['follow'] }) })),
@@ -67,8 +68,8 @@
     ];
   });
 
-  const title = $derived(traceTitle(plot ?? trace, quantities));
-  const signals = $derived(signalMenu(quantities, trace, y => monitor.select({ y })));
+  /** What is chosen along the axes that the run did not record. */
+  const missing = $derived([trace.y, trace.x].flatMap(output => output && monitor.later(output) ? [output.output] : []));
   const drawable = $derived(!recording.error && (!!plot || !recording.opening));
   const canPlay = $derived(run.recorded && drawable);
   // State can still read individual samples when the browser cannot open a plot recording.
@@ -90,8 +91,7 @@
     plotView?.focus();
   }
   let toolbarHeight = $state(0), barHeight = $state(0), playbackHeight = $state(0);
-  // The bottom dock also has a border above its toolbar.
-  $effect(() => { controls = toolbarHeight + barHeight + playbackHeight + 1; });
+  $effect(() => { controls = toolbarHeight + barHeight + playbackHeight; });
 
   let scrubber = $state<HTMLInputElement>();
   // Bounds before the value, together: a value outside earlier bounds was clamped to them, and would stay there.
@@ -113,30 +113,20 @@
   }
 </script>
 
-{#snippet yAxis()}<YAxis {monitor} />{/snippet}
-
 <DockPanel label="Results" {side} {movable} bind:collapsed bind:toolbarHeight options={[style, downloads]} mark="results:options" {onmove} {onclose}>
   <span class="sr-only" role="status">{origin}</span>
-  <div class="plot-bar" bind:offsetHeight={barHeight}>
-    <div class="plot-signal">
-      <Menu label="Plot signal" groups={[signals]}>
-        {#snippet trigger(id, expanded)}
-          <button type="button" class="c-select" aria-label={'Plot signal: ' + title} {title}
-            aria-haspopup="menu" aria-expanded={expanded} aria-controls={id} popovertarget={id}
-            disabled={!signals.length} {@attach mark('results:signal')}>
-            <span>{title}</span>
-          </button>
-        {/snippet}
-      </Menu>
-    </div>
-    {#if origin}<span class="earlier" title={origin}>Earlier simulation</span>{/if}
+  <div class="c-toolbar" bind:offsetHeight={barHeight}>
+    <PlotMappings {monitor} />
+    {#if origin}<span class="earlier" title={origin}><Icon name="info" /></span>{/if}
     <output class="time" aria-label="Current simulation time" aria-live="off">{seconds(time)} <span class="duration">/ {seconds(run.timeline[1])}</span> <span>s</span></output>
+    {#if onstop}<IconButton label="Stop simulation" icon="stop" onclick={onstop} />{/if}
   </div>
   <!-- Controls stay visible while the plot uses the remaining height. -->
   <div class="results-body" {@attach mark('results:plot', run.busy ? 'results:running' : undefined)}>
     {#key attempt}
       <ResultsPlot bind:this={plotView} {monitor} {...pointed} ontimerange={range => { shown = range; }} onretry={retryPlot} />
     {/key}
+    {#if missing.length}<p class="missing">{monitoredNext(missing)}</p>{/if}
   </div>
   <div class="playback" bind:offsetHeight={playbackHeight}>
     <IconButton label={clock.playing ? 'Pause' : 'Play'} icon={clock.playing ? 'pause' : 'play'}
@@ -167,20 +157,19 @@
 </DockPanel>
 
 <style>
-  .plot-bar { display: flex; flex: none; align-items: center; gap: var(--spacing-sm);
-    padding: var(--spacing-xs) var(--spacing-md) var(--spacing-2xs) var(--spacing-xs); }
-  .plot-signal { flex: 1; min-width: 0; max-width: 16rem; margin-inline-end: auto; }
-  .earlier { flex: none; font: var(--type-caption); color: var(--color-primary-text); white-space: nowrap; }
+  .earlier { display: inline-flex; flex: none; color: var(--color-primary-text); }
 
   .results-body { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
   .results-body :global(.plot-canvas) { flex: 1; }
+  .missing { position: absolute; inset: 0; margin: auto; block-size: fit-content; text-align: center; color: var(--color-text-3); pointer-events: none; }
   .time { flex: none; min-inline-size: 7ch; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; contain: layout paint; }
   .time span { color: var(--color-text-3); }
   @container dock (max-width: 519px) { .duration { display: none; } }
 
-  .playback { display: flex; flex: none; align-items: center; gap: var(--spacing-md); padding-inline: var(--spacing-xs); border-top: 1px solid var(--color-divider); }
+  .playback { display: flex; flex: none; align-items: center; gap: var(--spacing-md); padding: var(--spacing-2xs) var(--spacing-xs) var(--spacing-xs); }
   .speed { flex: none; width: calc(5ch + 2.5rem); text-align-last: right; font-variant-numeric: tabular-nums;
-    border-color: transparent; background-color: transparent; padding-block: var(--spacing-2xs); }
+    background-color: transparent; padding-block: var(--spacing-2xs); }
+  .speed:hover:not(:disabled) { background-color: var(--color-row-hover); }
   .scrubber { position: relative; flex: 1; align-self: stretch; min-width: 0;
     --track: color-mix(in oklab, var(--color-primary-text) 30%, var(--color-divider)); }
   .scrubber__track { position: absolute; inset-inline: 0; top: calc(50% - 2px); height: 4px; overflow: hidden; border-radius: 2px; background: var(--color-divider); forced-color-adjust: none; }

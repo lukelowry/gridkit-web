@@ -40,21 +40,6 @@ it('lays the browser over the site, and returns to the site on reset', () => {
   expect(() => preferences.set({ spacing: -1 })).toThrow();
 });
 
-it('changes nothing until a draft is applied, and then keeps it', () => {
-  const store = storage(), preferences = createPreferences(fields, store), draft = preferences.draft();
-  draft.set({ grid: false, spacing: 8 });
-  expect(draft.changed).toBe(true);
-  expect(preferences.value.grid).toBe(true);
-  expect(store.setItem).not.toHaveBeenCalled();
-  draft.apply();
-  expect(preferences.value).toMatchObject({ grid: false, spacing: 8 });
-  expect(JSON.parse(store.getItem()!)).toEqual({ grid: false, spacing: 8 });
-  const back = preferences.draft();
-  back.set({ grid: true });
-  back.set({ grid: false });
-  expect(back.changed).toBe(false);
-});
-
 it('draws again only what reads the setting changed', () => {
   const preferences = createPreferences(fields, storage()), spacing = vi.fn();
   const stop = $effect.root(() => { $effect(() => spacing(preferences.value.spacing)); });
@@ -68,12 +53,22 @@ it('draws again only what reads the setting changed', () => {
   stop();
 });
 
+it('keeps only what changed, beside what another page kept since', () => {
+  const store = storage(JSON.stringify({ grid: false })), one = createPreferences(fields, store), other = createPreferences(fields, store);
+  one.set({ spacing: 8 });
+  other.set({ plot: { width: 2 } });
+  expect(JSON.parse(store.getItem()!)).toEqual({ grid: false, spacing: 8, plot: { width: 2 } });
+  // Only its own changes are undone.
+  other.reset(['grid', 'spacing', 'plot']);
+  expect(JSON.parse(store.getItem()!)).toEqual({ spacing: 8 });
+});
+
 it('applies a change it cannot keep, and says so until one is kept', () => {
   const store = storage(), preferences = createPreferences(fields, store);
   store.setItem.mockImplementationOnce(() => { throw new Error('full'); });
   preferences.set({ grid: false });
   expect(preferences.value.grid).toBe(false);
-  expect(preferences.issue).toBe('Settings applied but could not be saved.');
+  expect(preferences.issue).toBe('Settings could not be saved.');
   expect(applies(fields.spacing, preferences.value)).toBe(false);
   preferences.set({ spacing: 7 });
   expect(preferences.issue).toBe('');

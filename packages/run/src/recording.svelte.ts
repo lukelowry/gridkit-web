@@ -105,7 +105,7 @@ export function bandOf({ quantity, by, basis }: Band, reference: number | null) 
 }
 
 /** What a recording is of. */
-export interface RecordingOf {
+interface RecordingOf {
   readonly run: Pick<Run, 'values' | 'record'>;
   readonly quantities: readonly Quantity[];
   readonly limits: TileLimits;

@@ -1,5 +1,6 @@
 import { when, type Expr } from 'latkit';
 import type { Extent } from 'solver';
+import * as z from 'zod';
 
 export type Anchor = readonly [input: number, output: number];
 export type Curve = {
@@ -73,6 +74,13 @@ export function validateCurve(curve: Curve) {
     if (curve.center !== null && !Number.isFinite(curve.center)) throw new Error('Enter a finite center.');
   }
 }
+
+const shape = { interpolation: z.enum(['linear', 'pchip']), anchors: z.array(z.tuple([z.number(), z.number()])) };
+/** A curve as it is kept. */
+export const curveSchema: z.ZodType<Curve> = z.discriminatedUnion('domain', [
+  z.object({ ...shape, domain: z.literal('fixed') }),
+  z.object({ ...shape, domain: z.enum(['shown', 'all']), center: z.number().nullable() }),
+]).refine(curve => { try { validateCurve(curve); return true; } catch { return false; } });
 
 interface Segment { x: number; width: number; a: number; b: number; c: number; d: number }
 

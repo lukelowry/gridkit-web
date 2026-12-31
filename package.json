@@ -7,10 +7,9 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
     "e2e": "pnpm -F app e2e",
-    "smoke": "vitest run -c deploy/test/compose.config.ts",
-    "smoke:wasm": "vitest run -c deploy/test/static.config.ts",
-    "build:web": "pnpm -F app build:static",
-    "preview:static": "pnpm build:web && pnpm -F app preview:static",
+    "smoke": "vitest run -c deploy/test/vitest.config.ts",
+    "build": "pnpm -F app build",
+    "preview": "pnpm build && pnpm -F app preview",
     "verify:web": "node deploy/release/verify.ts"
   },
   "devDependencies": {

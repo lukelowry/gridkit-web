@@ -19,14 +19,12 @@ export function signalSource(id: string) {
 }
 /** The signal that reads `output` of a run. */
 export const sampledField = (output: string) => (derivedOutput(output) ? 'derived.' : 'mon.') + output;
+/** The monitor that records `output`: both frequencies are derived of a bus's angle. */
+export const monitorOf = (output: string) => derivedOutput(output) ? outputIds.angle : output;
 /** The output, and any measure of it, that a signal reads of a run; null for one that reads the case. */
 export function sampledName(id: string) {
   const source = signalSource(id);
   return source === 'Monitor' || source === 'Derived' ? signalName(id) : null;
-}
-/** Derived signals become selectable only once a run has produced them for the target. */
-export function signalAvailable(id: string, outputs: ReadonlySet<string> | undefined) {
-  return signalSource(id) !== 'Derived' || !!outputs?.has(signalName(id));
 }
 
 /** `items` under the source of the signal each names, in the order sources are listed. */
@@ -47,8 +45,8 @@ export function grouped<T, Choice>(items: Iterable<T>, signalOf: (item: T) => st
 type SignalLookup = (target: ElementTarget) => readonly FieldInfo[];
 const lookups = new WeakMap<CaseDocument, SignalLookup>();
 /**
- * The signals of a case: its fields, and every output a run of it can record, the same before, during and after one. A mapping can
- * name any of them at any time, and a run records what the mappings name.
+ * The signals of a case: its fields, and every output a run of it can record, the same before, during and after one. What is monitored
+ * decides which of those outputs a mapping is offered.
  */
 export function signalsOf(document: CaseDocument): SignalLookup {
   const kept = lookups.get(document);

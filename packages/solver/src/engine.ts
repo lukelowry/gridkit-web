@@ -23,7 +23,7 @@ export interface Engine {
 }
 
 /**
- * A run's failure. Its codes: invalid, unavailable, storage, output (a recording that cannot be trusted), simulation (what the engine
+ * A run's failure. Its codes: invalid, unavailable, missing (a file its site no longer has), storage, output (a recording that cannot be trusted), simulation (what the engine
  * says) and internal.
  */
 export class SolverError extends Error {

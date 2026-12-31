@@ -6,7 +6,7 @@ import wecc240State from '../../../library/cases/WECC240/states/WECC240.state.js
 import { parseCase } from '../test/files.js';
 import fixture from '../test/small.case.json';
 import { testModels } from '../test/models.js';
-import { stateFields } from 'formats';
+import { stateFields, stateRow } from 'formats';
 import { testDocument, testState } from '../test/inputs.js';
 
 const open = (value: unknown) => testDocument(parseCase(JSON.stringify(value)), testModels);
@@ -15,8 +15,8 @@ for (const [owner, values] of [[ieee39, ieee39State], [wecc240, wecc240State]] a
   const document = open(owner), state = testState(values, owner);
   expect(state.issues).toEqual([]);
   const bus = document.rows('buses')[0]!;
-  expect(state.read(document.address(bus.ref.id))).toEqual(values.buses[String(bus.value.number) as keyof typeof values.buses]);
-  expect(state.read(document.address(document.rows('signals')[0]!.ref.id))).toBeUndefined();
+  expect(stateRow(state.rows, document.address(bus.ref.id))).toEqual(values.buses[String(bus.value.number) as keyof typeof values.buses]);
+  expect(stateRow(state.rows, document.address(document.rows('signals')[0]!.ref.id))).toBeUndefined();
 });
 
 it('reports missing and unmatched buses and indexes offline devices', () => {
@@ -43,8 +43,8 @@ it('matches rows by identifier in any order, one entry serving every device of i
   const owner = { ...fixture, devices: [line, { ...other, id: 'line-1' }] };
   const document = testDocument(parseCase(JSON.stringify(owner)));
   const state = testState({ devices: { 'line-1': { tap: 1, in_service: false } }, buses: { 2: { Vr: 2 }, 1: { Vr: 'one' } } }, owner);
-  expect(document.rows('buses').map(row => state.read(document.address(row.ref.id)))).toEqual([{ Vr: 'one' }, { Vr: 2 }]);
-  expect(document.rows('devices').map(row => state.read(document.address(row.ref.id)))).toEqual([{ tap: 1, in_service: false }, { tap: 1, in_service: false }]);
+  expect(document.rows('buses').map(row => stateRow(state.rows, document.address(row.ref.id)))).toEqual([{ Vr: 'one' }, { Vr: 2 }]);
+  expect(document.rows('devices').map(row => stateRow(state.rows, document.address(row.ref.id)))).toEqual([{ tap: 1, in_service: false }, { tap: 1, in_service: false }]);
   expect(state.issues).toEqual([]);
   expect(stateFields(document, state, { collection: 'buses' }).find(field => field.id === 'state.Vr')).toMatchObject({ kind: null, presence: { present: 2, total: 2 } });
   expect(testState({ header: {} }).issues).toEqual(['No buses have state.']);

@@ -1,7 +1,7 @@
 import { Gpu, load, type Budget } from 'latkit';
 
 /** What a site sets of the renderer: its memory, and how long it may take to start. */
-export interface RendererOptions { readonly budget?: Budget; readonly deadlineMs?: number }
+interface RendererOptions { readonly budget?: Budget; readonly deadlineMs?: number }
 
 let options: RendererOptions = {}, dense = false;
 let started: Promise<void> | undefined;

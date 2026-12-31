@@ -48,10 +48,10 @@
             aria-haspopup={action.popup} onclick={action.run}>
             {#if action.icon}<Icon name={action.icon} />{/if}{action.label}
           </button>
-          <button type="button" class="welcome__command" disabled={opening.busy || !workspace.cases} aria-haspopup="dialog"
+          <button type="button" class="welcome__command secondary" disabled={opening.busy || !workspace.cases} aria-haspopup="dialog"
             title={workspace.cases || library.status === 'connecting' ? undefined : library.error || 'Needs the library.'}
             onclick={() => dialogs.open({ kind: 'tutorials' })}><Icon name="tutorial" />Tutorials</button>
-          <a class="welcome__command" href="https://gridkit.readthedocs.io/en/latest/" title="GridKit on Read the Docs"><Icon name="book" />Docs</a>
+          <a class="welcome__command secondary" href="https://gridkit.readthedocs.io/en/latest/" title="GridKit on Read the Docs"><Icon name="book" />Docs</a>
         </div>
       </div>
       <footer>
@@ -90,13 +90,8 @@
   .welcome__commands .primary { grid-column: 1 / -1; }
   .welcome__command {
     display: flex; align-items: center; justify-content: center; gap: var(--spacing-sm);
-    min-height: var(--spacing-touch-h); padding: var(--spacing-sm); font: var(--type-title);
+    min-height: var(--spacing-touch-h); padding: var(--spacing-sm); border: 1px solid transparent; border-radius: var(--radius-md); font: var(--type-title);
   }
-  .welcome__command:not(.primary) {
-    border: 1px solid var(--color-border); border-radius: var(--radius-md); color: var(--color-text-1); text-decoration: none;
-  }
-  .welcome__command:not(.primary, :disabled):hover { background: var(--color-row-hover); }
-  .welcome__command:not(.primary, :disabled):active { background: var(--color-selected); }
   footer, nav { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; column-gap: var(--spacing-xl); }
   footer { color: var(--color-text-3); font: var(--type-compact); }
   footer span { padding-left: var(--spacing-xl); border-left: 1px solid var(--color-border); }

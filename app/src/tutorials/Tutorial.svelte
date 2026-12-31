@@ -1,9 +1,11 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { flushSync, untrack } from 'svelte';
   import Icon from 'ui/Icon.svelte';
   import IconButton from 'ui/IconButton.svelte';
   import Segments from 'ui/Segments.svelte';
   import { getNotices, marked, viewportBounds } from 'ui';
+  import { Aim } from './aim.js';
+  import { clearest, corners, type Box } from './corner.js';
   import type { Tutorial } from './steps.js';
   import type { Tutorials } from './tutorials.svelte.js';
 
@@ -23,6 +25,7 @@
   /** While the note's words change. */
   let turning = $state(false);
   let light: HTMLDivElement, note: HTMLDivElement, sheet: HTMLDivElement;
+  const aim = new Aim<HTMLElement>();
   /** How many steps are done: the live step runs ahead of the one shown. */
   const done = $derived.by(() => {
     if (!shown) return 0;
@@ -52,9 +55,9 @@
   // Each step is said as the note shows it, in the workspace's own voice: the note arrives with the case, too late to say its first.
   $effect(() => {
     if (shown?.kind === 'step') {
-      const { tutorial, at, step } = shown;
+      const { tutorial, at, step, text } = shown;
       const path = `Step ${at + 1} of ${tutorial.steps.length}: ${step.path.join(', ')}.`;
-      void notices.announce(step.text ? path + ' ' + step.text : path);
+      void notices.announce(text ? path + ' ' + text : path);
     } else if (shown) void notices.announce(`${shown.tutorial.title}: tutorial complete.`);
   });
   /** The note's own button, on a step that has one and on a finished tutorial. */
@@ -62,136 +65,107 @@
   // It is the last control on the page, far from where the step before left focus: focus goes to it, unless a field is being filled in.
   $effect(() => { if (!document.activeElement?.matches('input, textarea, select')) button?.focus({ preventScroll: true }); });
 
-  /** How far the light reaches past its control, and the note stands from the stage's edges and from what it keeps clear of. */
-  const reach = 3, gap = 12;
-  /**
-   * How long a step's light stays through a moment without its control, as a menu closes or a view loads; how long before a
-   * control that is not the next along the step's path takes it, as a run's plot does from its button or a menu's row from its
-   * choice; and how near a control is for the light to slide to it.
-   */
-  const grace = 800, patience = 400, near = 200;
-  type Box = { x: number; y: number; w: number; h: number };
-  let lit: HTMLElement | null = null, litAt: HTMLElement | null = null, litFor: typeof shown = null, box: Box | null = null, sliding = false;
-  /** The control the light would be on, since when, and whether its hole is closing to go there. */
-  let wanted: HTMLElement | null = null, wantedAt = 0, leaving = false;
-  /**
-   * How closed the light's hole is, how much of its ring shows and how far out the ring stands, how much of the light and the
-   * note shows, and how tall the note is: each eases to where it should be.
-   */
-  let shut = 1, ring = 0, out = 0, glow = 0, ink = 0, tall = 0, corner = 0;
-  /** The menus and messages open over the page as of the last frame. */
-  let over: HTMLElement[] = [];
+  /** How far the light reaches past its control, and how near a control is for the light to slide to it. */
+  const reach = 3, near = 200;
+  /** How long a slide takes, and the light and note to leave, as their styles say. */
+  const slide = 180, leave = 150;
+  /** Whether the light dims the page, whether its hole is open, and whether it slides to its control. */
+  let dim = $state(false), open = $state(false), sliding = $state(false);
+  /** Since when it slides. */
+  let slid = -Infinity;
+  /** The corner the note is in, and whether and since when it is leaving it for another. */
+  let corner = $state(0), away = $state(true), left = -Infinity;
 
   const boxOf = (node: HTMLElement | null): Box | null => {
     if (!node?.isConnected || !node.checkVisibility()) return null;
     const { x, y, width: w, height: h } = node.getBoundingClientRect();
     return { x, y, w, h };
   };
-  const meet = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-  const sides = ['x', 'y', 'w', 'h'] as const;
-  const write = (node: HTMLElement, key: string, value: string) => { if (node.style.getPropertyValue(key) !== value) node.style.setProperty(key, value); };
+  /** Where the light last was, which its control may have left. */
+  let last: Box | null = null;
+  const beside = (control: HTMLElement) => {
+    const to = boxOf(control);
+    return !!to && !!last && Math.hypot(to.x + to.w / 2 - last.x - last.w / 2, to.y + to.h / 2 - last.y - last.h / 2) < near;
+  };
+  const place = (node: HTMLElement, sides: Record<string, number>) => {
+    for (const [side, at] of Object.entries(sides)) node.style.setProperty(side, Math.round(at) + 'px');
+  };
 
-  // The light and the note follow the page: menus open, panels resize and views scroll, so each frame finds the control again.
-  const running = $derived(!!live || !!shown);
-  $effect(() => {
-    if (!running) return;
-    let frame = requestAnimationFrame(follow), last = performance.now();
-    function follow(now: number) {
-      frame = requestAnimationFrame(follow);
-      const dt = Math.min(now - last, 50), on = !!live && !!shown;
-      last = now;
-      const still = document.documentElement.dataset.motion === 'reduce';
-      const ease = (value: number, goal: number, tau: number) =>
-        Math.abs(goal - value) < 0.01 ? goal : value + (goal - value) * (1 - Math.exp(-dt / tau));
-      if (on && !note.matches(':popover-open')) { light.showPopover(); note.showPopover(); }
-
-      // The control to use now: the last of the step's own. A finished tutorial has none. A step passed holds the light until the note's words leave, and the light is on the next step's control when its
-      // words arrive.
-      const step = on ? turning ? live : shown : null, own = step?.kind === 'step' && live === step ? marked(step.step.marks) : [];
-      let control = leaving ? wanted : lit;
-      if (step?.kind !== 'step') control = null;
-      else if (live === step) control = own.at(-1) ?? null;
-      if (control !== wanted) { wanted = control; wantedAt = now; }
-      // To a control nearby the light slides; to one farther its hole closes here and opens there. It goes at once to a new
-      // step's control and to the next along a path, and waits out anything else, which a moment later may not be so.
-      if (!leaving && control !== lit) {
-        const to = boxOf(control), from = lit ? own.indexOf(lit) : -1;
-        const due = !lit || litFor !== step || from >= 0 && own.indexOf(control!) > from || now - wantedAt >= (control ? patience : grace);
-        const slides = !still && box && to && Math.hypot(to.x + to.w / 2 - box.x - box.w / 2, to.y + to.h / 2 - box.y - box.h / 2) < near;
-        if (due && slides) { lit = control; sliding = true; } else leaving = due;
-      }
-      // Where the hole opens its ring closes in on the control from outside it, which is what the eye catches.
-      if (leaving && (shut > 0.9 || !box)) { leaving = sliding = false; lit = wanted; box = boxOf(lit); out = still ? 0 : 16; }
-      if (lit !== litAt) {
-        litAt = lit; litFor = step; hop = Math.max(0, own.indexOf(lit!));
-        lit?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      }
-      const at = leaving ? null : boxOf(lit);
-      if (at && box) {
-        if (sliding) {
-          for (const side of sides) box[side] = ease(box[side], at[side], 45);
-          sliding = sides.some(side => box![side] !== at[side]);
-        } else box = at;
-      }
-      shut = ease(shut, at ? 0 : 1, at ? 60 : 30);
-      ring = ease(ring, at ? 1 : 0, 30);
-      if (at) out = ease(out, 0, 85);
-      glow = ease(glow, on && (lit || wanted) ? 1 : 0, 60);
-
-      const page = viewportBounds();
-      if (box) {
-        const left = Math.max(page.left + 2, box.x - reach), top = Math.max(page.top + 2, box.y - reach);
-        write(light, 'left', Math.round(left) + 'px'); write(light, 'top', Math.round(top) + 'px');
-        write(light, 'width', Math.round(Math.min(page.right - 2, box.x + box.w + reach) - left) + 'px');
-        write(light, 'height', Math.round(Math.min(page.bottom - 2, box.y + box.h + reach) - top) + 'px');
-      }
-      write(light, '--shut', String(shut)); write(light, '--ring', String(ring)); write(light, '--out', out + 'px');
-      write(light, 'opacity', String(glow));
-
-      // The note keeps the corner it is in until another covers less of what has to show: the lit control first, then the middle
-      // of what holds focus, then a menu or a message. Where no corner is clear, as with a menu open on a phone, it still leaves
-      // the lit control. It takes no taps on its way out, so what it was over can be used at once. A stage too narrow for two
-      // notes side by side has one corner at the top and one at the foot: the note never shuffles sideways.
-      const natural = sheet.offsetHeight + note.offsetHeight - note.clientHeight;
-      tall = still || !tall || !ink ? natural : ease(tall, natural, 40);
-      const wide = note.offsetWidth, area = stage?.getBoundingClientRect() ?? page;
-      const x0 = Math.max(page.left, area.left) + gap, far = Math.min(page.right, area.right) - gap - wide, x1 = far - x0 < wide ? x0 : far;
-      const y0 = Math.max(page.top, area.top) + gap, y1 = Math.min(page.bottom, area.bottom) - gap - tall;
-      const spots = [[x0, y1], [x1, y1], [x0, y0], [x1, y0]] as const;
-      const around = box && lit ? { x: box.x - gap, y: box.y - gap, w: box.w + 2 * gap, h: box.h + 2 * gap } : null;
-      const focus = document.activeElement;
-      const held = focus instanceof HTMLElement && focus !== document.body && !note.contains(focus) ? boxOf(focus) : null;
-      const middle = held && { x: held.x + held.w / 2, y: held.y + held.h / 2, w: 0, h: 0 };
-      const open = [...document.querySelectorAll<HTMLElement>(':popover-open')].filter(layer => layer !== light && layer !== note);
-      // Over a menu in the frame it opens, before it is drawn undimmed: its rows are controls too.
-      if (on && open.some(layer => layer.popover === 'auto' && !over.includes(layer))) {
-        light.hidePopover(); note.hidePopover(); light.showPopover(); note.showPopover();
-      }
-      over = open;
-      const layers = open.map(boxOf);
-      const costs = spots.map(([x, y]) => {
-        const under = (other: Box | null) => !!other && meet({ x, y, w: wide, h: tall }, other);
-        return (under(around) ? 4 : 0) + (under(middle) ? 2 : 0) + (layers.some(under) ? 1 : 0);
-      });
-      const least = Math.min(...costs), want = costs[corner] === least ? corner : costs.indexOf(least);
-      if (want !== corner && !ink) corner = want;
-      ink = ease(ink, on && want === corner ? 1 : 0, 45);
-      const [x, y] = spots[corner]!;
-      write(note, 'left', Math.round(Math.max(page.left + gap, x)) + 'px'); write(note, 'top', Math.round(Math.max(page.top + gap, y)) + 'px');
-      write(note, 'height', Math.round(tall) + 'px'); write(note, 'opacity', String(ink));
-      write(note, 'pointer-events', want === corner ? '' : 'none');
-      note.dataset.positioned = '';
-
-      if (!on && !glow && !ink) {
-        light.hidePopover(); note.hidePopover();
-        lit = litAt = litFor = wanted = box = null; leaving = false; shut = 1; ring = out = tall = corner = 0;
-        if (!live) shown = null;
+  /** Puts the light on the control to use now: the last of the step's own. */
+  function point(now: number) {
+    // A step passed holds the light until the note's words leave, and the light is on the next step's control when its words arrive.
+    const step = turning ? live : shown;
+    if (step?.kind !== 'step') aim.clear();
+    else if (live === step) {
+      const { lit, leaving } = aim, path = marked(step.step.marks);
+      if (aim.at(now, step, path, beside)) {
+        slid = lit && aim.lit && !leaving ? now : -Infinity;
+        hop = Math.max(0, path.indexOf(aim.lit!));
+        aim.lit?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
     }
+    const box = aim.leaving ? null : boxOf(aim.lit), page = viewportBounds();
+    dim = !!aim.lit;
+    open = !!box;
+    const slides = now - slid < slide;
+    // Its style slides it only where set before it moves.
+    if (slides !== sliding) { sliding = slides; flushSync(); }
+    if (box) {
+      last = box;
+      const left = Math.max(page.left + 2, box.x - reach), top = Math.max(page.top + 2, box.y - reach);
+      place(light, { left, top, width: Math.min(page.right - 2, box.x + box.w + reach) - left, height: Math.min(page.bottom - 2, box.y + box.h + reach) - top });
+    }
+    return box;
+  }
+  /** The menus and messages open over the page as of the last frame. */
+  let over: HTMLElement[] = [];
+  /** Keeps the light and the note over a menu from the frame it opens in, before it is drawn undimmed: its rows are controls too. */
+  function lift() {
+    const layers = [...document.querySelectorAll<HTMLElement>(':popover-open')].filter(layer => layer !== light && layer !== note);
+    if (layers.some(layer => layer.popover === 'auto' && !over.includes(layer))) for (const layer of [light, note]) { layer.hidePopover(); layer.showPopover(); }
+    over = layers;
+  }
+  /** Puts the note in the corner where it covers least: it fades where it is, and shows again in the other. */
+  function dock(now: number, lit: Box | null) {
+    const page = viewportBounds(), area = stage?.getBoundingClientRect() ?? page;
+    const tall = sheet.offsetHeight + note.offsetHeight - note.clientHeight;
+    const spots = corners({ left: Math.max(page.left, area.left), top: Math.max(page.top, area.top),
+      right: Math.min(page.right, area.right), bottom: Math.min(page.bottom, area.bottom) }, note.offsetWidth, tall);
+    const focus = document.activeElement, held = focus instanceof HTMLElement && focus !== document.body && !note.contains(focus);
+    const next = clearest(spots, corner, { lit, focused: held ? boxOf(focus) : null, over: over.flatMap(layer => boxOf(layer) ?? []) });
+    if (away && now - left >= leave) { corner = next; away = false; }
+    else if (!away && next !== corner) { away = true; left = now; }
+    // At the foot it grows upward from its corner.
+    const { x, y } = spots[corner]!;
+    place(note, { left: x, top: corner < 2 ? y + tall : y, height: tall });
+  }
+
+  const on = $derived(!!live && !!shown);
+  // The light and the note follow the page: menus open, panels resize and views scroll, so each frame finds the control again.
+  $effect(() => {
+    if (!on) return;
+    // They still show where a dialog closed before they had faded.
+    if (!note.matches(':popover-open')) { light.showPopover(); note.showPopover(); }
+    let frame = requestAnimationFrame(follow);
+    function follow(now: number) {
+      frame = requestAnimationFrame(follow);
+      lift();
+      dock(now, point(now));
+    }
     // Escape in the note ends the tutorial, as its close button does.
-    const leave = (event: KeyboardEvent) => { if (event.key === 'Escape') end(); };
-    note.addEventListener('keydown', leave);
-    return () => { cancelAnimationFrame(frame); note.removeEventListener('keydown', leave); };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') end(); };
+    note.addEventListener('keydown', escape);
+    return () => { cancelAnimationFrame(frame); note.removeEventListener('keydown', escape); };
+  });
+  // They fade where they are before they go.
+  $effect(() => {
+    if (on || !shown) return;
+    const timer = setTimeout(() => {
+      light.hidePopover(); note.hidePopover();
+      aim.clear();
+      dim = open = sliding = false; away = true; slid = left = -Infinity; corner = 0; shown = null;
+    }, leave);
+    return () => clearTimeout(timer);
   });
 
   /** Puts focus on the first of `controls` that takes it: what is lit may be a plot, which does not. */
@@ -204,27 +178,30 @@
   const workspace = () => stage?.closest('main');
   /** Ends the tutorial, or closes a finished one. Focus goes back to what was lit, or to the workspace. */
   function end() {
-    const ended = shown?.kind === 'step', back = [lit, workspace()];
+    const ended = shown?.kind === 'step', back = [aim.lit, workspace()];
     tutorials.stop();
     focus(...back);
     if (ended) void notices.announce('Tutorial ended.');
+  }
+  /** The button leaves with its step: focus goes on to the next step's control, or to the workspace. */
+  function onward() {
+    const next = tutorials.current;
+    if (next) focus(marked(next.step.marks).at(-1), workspace());
   }
   function go() {
     if (shown?.kind !== 'step') return;
     asked = true;
     tutorials.pass(shown.step);
-    // The button leaves with its step: focus goes on to the next step's control, or to the workspace.
-    const next = tutorials.current;
-    if (next) focus(marked(next.step.marks).at(-1), workspace());
+    onward();
   }
   function start(next: Tutorial) {
     asked = true;
-    void tutorials.start(next);
+    void tutorials.start(next).then(onward);
   }
 </script>
 
-<div class="light" popover="manual" aria-hidden="true" bind:this={light}></div>
-<div class="c-popover note" popover="manual" role="group" aria-label="Tutorial" bind:this={note}>
+<div class={['light', { on: on && dim, open, sliding }]} popover="manual" aria-hidden="true" bind:this={light}></div>
+<div class={['c-popover', 'note', { away: away || !on, foot: corner < 2 }]} popover="manual" role="group" aria-label="Tutorial" data-positioned bind:this={note}>
   <div class="sheet" bind:this={sheet}>{#if shown}
     {@const { tutorial } = shown}
     <div class="head">
@@ -234,14 +211,13 @@
     </div>
     <div class="body" class:turning>
       {#if shown.kind === 'step'}
-        {@const { step } = shown}
-        {@const { path } = step}
+        {@const { step: { path }, text } = shown}
         <div>
           <p class="path">
             <span class="sr-only">Step {shown.at + 1} of {tutorial.steps.length}:</span>
             {#each path as name, index (index)}{#if index}<Icon name="chevron" />{/if}<b class:off={index !== Math.min(hop, path.length - 1)}>{name}</b>{/each}
           </p>
-            {#if step.text}<p class="text">{step.text}</p>{/if}
+          {#if text}<p class="text">{text}</p>{/if}
         </div>
         {#if shown.button}<button type="button" class="primary" bind:this={button} onclick={go}>{shown.button}</button>{/if}
       {:else}
@@ -252,7 +228,7 @@
             <circle class="disc" cx="12" cy="12" r="11" />
             <path class="tick" d="m7 12.5 3.25 3.25L17 9" pathLength="1" />
           </svg>
-            <p class="path">{next ? `Next: ${next.title}` : 'All tutorials complete'}</p>
+          <p class="path">{next ? `Next: ${next.title}` : 'All tutorials complete'}</p>
         </div>
         {#if next}
           <button type="button" class="primary" aria-label={`Start ${next.title}`} bind:this={button} onclick={() => start(next)}>Start</button>
@@ -271,20 +247,34 @@
      its ring closes in on the control as it opens. The ring is that color too, a fine line with a soft edge, where the focus
      ring is the brand's and solid: a lit row and a focused one beside it are not taken for each other. */
   .light {
-    --dim: 24%; --line: 1px; --scrim: color-mix(in oklch, var(--color-text-1) var(--dim), transparent); --shut: 1; --ring: 0; --out: 0px;
+    --dim: 24%; --line: 1px; --scrim: color-mix(in oklch, var(--color-text-1) var(--dim), transparent);
     position: fixed; inset: auto; margin: 0; padding: 0; border: 0; overflow: visible; background: none; pointer-events: none;
     opacity: 0; border-radius: var(--radius-lg); box-shadow: 0 0 0 100vmax var(--scrim);
   }
   :global(:root[data-theme="dark"]) .light { --dim: 6%; }
   :global(:root[data-contrast="high"]) .light { --dim: 0%; --line: 2px; }
   .light::before, .light::after { content: ''; position: absolute; border-radius: inherit; }
-  .light::before { inset: 0; background: var(--scrim); opacity: var(--shut); }
+  .light::before { inset: 0; background: var(--scrim); }
   .light::after {
-    inset: calc(-1 * var(--out)); opacity: var(--ring);
+    inset: -16px; opacity: 0;
     box-shadow: 0 0 0 var(--line) var(--color-text-1), 0 0 10px 2px color-mix(in oklch, var(--color-text-1) 40%, transparent);
   }
 
+  .light.on, .light.open::after { opacity: 1; }
+  .light.open::before { opacity: 0; }
+  .light.open::after { inset: 0; }
+  :global(:root[data-motion="full"]) .light { transition: opacity 150ms; }
+  :global(:root[data-motion="full"]) .light.sliding { transition: opacity 150ms, left 160ms ease-out, top 160ms ease-out, width 160ms ease-out, height 160ms ease-out; }
+  :global(:root[data-motion="full"]) .light::before { transition: opacity 90ms; }
+  :global(:root[data-motion="full"]) .light.open::before { transition: opacity 180ms ease-out; }
+  :global(:root[data-motion="full"]) .light::after { transition: opacity 90ms, inset 0s 90ms; }
+  :global(:root[data-motion="full"]) .light.open::after { transition: opacity 90ms, inset 260ms ease-out; }
+
   .note { width: min(20rem, 100vw - 24px); overflow: hidden; }
+  .note.foot { translate: 0 -100%; }
+  /* It takes no taps on its way out, so what it was over can be used at once. */
+  .note.away { opacity: 0; pointer-events: none; }
+  :global(:root[data-motion="full"]) .note { transition: opacity 120ms, height 120ms ease-out; }
   .sheet { padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-md) var(--spacing-md); }
   .head { display: flex; align-items: center; gap: var(--spacing-md); }
   small { color: var(--color-text-3); font: var(--type-caption); }

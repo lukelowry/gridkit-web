@@ -20,7 +20,7 @@
   let query = $state(''), open = $state(false);
   let table = $state<VirtualTable>();
   const entry = $derived(selected && labelOf(selected));
-  const source = $derived(opened.table({ target: of, keys: ['name'], state: null }));
+  const rows = $derived(opened.table({ target: of }));
 </script>
 
 <Popover {label} width={380} align="end" onopen={() => { query = ''; open = true; }} onclose={() => { open = false; }}>
@@ -35,8 +35,8 @@
   {#snippet children(close)}
     {#if open}
       <PickerPanel label={`Find ${plural.toLowerCase()}`} bind:query height={280} virtual onfocusresults={() => table?.focus()}>
-        <VirtualTable bind:this={table} {source} columns={[{ key: 'name', label: 'Name', width: 220 }]} {query} label={plural}
-          identity={{ label: 'ID', width: 96 }} emptyText={`No matching ${plural.toLowerCase()}.`}
+        <VirtualTable bind:this={table} {rows} columns={[{ key: 'name', label: 'Name', width: 220 }]} {query} label={plural}
+          identity={{ label: 'ID', width: 96 }} emptyText={`No matching ${plural.toLowerCase()}`}
           bind:selected={() => entry?.id ?? null, id => { if (id !== null) { onselect(id); close(); } }} />
       </PickerPanel>
     {/if}

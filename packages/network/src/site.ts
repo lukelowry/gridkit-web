@@ -39,7 +39,7 @@ const map = z.strictObject({
     const url = new URL(value);
     return !url.username && !url.password;
   }),
-  label: layer, attribution: layer.exactOptional(), lines: z.array(layer).min(1), land: layer.exactOptional(), water: layer.exactOptional(),
+  label: layer, lines: z.array(layer).min(1), land: layer.exactOptional(), water: layer.exactOptional(),
 });
 /** The maps a site offers besides the page's own, by the key the geography setting holds. */
 export const geographySchema: z.ZodType<Readonly<Record<string, MapStyle>>> =

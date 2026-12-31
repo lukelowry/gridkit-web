@@ -13,7 +13,7 @@ export interface Port {
   onmessage: ((event: MessageEvent) => unknown) | null;
 }
 /** The functions of `T`, as the other thread calls them. */
-export type Remote<T> = { readonly [K in keyof T]: T[K] extends (...args: infer Args) => infer Result ? (...args: Args) => Promise<Awaited<Result>> : never };
+type Remote<T> = { readonly [K in keyof T]: T[K] extends (...args: infer Args) => infer Result ? (...args: Args) => Promise<Awaited<Result>> : never };
 
 const moves = new WeakMap<object, Transferable[]>();
 /** Moves `buffers` when `value` is sent, instead of copying them. */

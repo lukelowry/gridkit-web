@@ -1,5 +1,5 @@
 /** Makes a file into `output` and closes it; on failure, whoever gave `output` aborts it. */
-export type Make = (output: WritableStream<Uint8Array>) => Promise<void>;
+type Make = (output: WritableStream<Uint8Array>) => Promise<void>;
 
 /** The producer closes its output. Drain it concurrently so writes can apply backpressure. */
 export async function generatedBlob(type: 'video/mp4' | 'text/csv' | 'text/plain', make: Make): Promise<Blob> {
@@ -40,7 +40,7 @@ export async function copy(make: () => Promise<Blob>): Promise<void> {
 }
 
 /** Saves what `href` serves as `name`, as the browser downloads it. */
-export function saveLink(href: string, name: string) {
+function saveLink(href: string, name: string) {
   const link = document.createElement('a');
   link.href = href;
   link.download = name;

@@ -1,5 +1,5 @@
 import { loadTestLatkit } from '../test/latkit.js';
-import { Models } from 'formats';
+import { Models, type SolverFile } from 'formats';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import type { Engine, EngineEvent } from './engine.js';
 import { workerSolver, type RunUpdate } from './run.js';
@@ -12,7 +12,7 @@ const ports: MessagePort[] = [];
 afterEach(() => { for (const port of ports.splice(0)) port.close(); });
 
 /** A run of an engine the test speaks for, served as a worker serves it. */
-function started({ setup = async () => 'GridKit', open = async () => memoryStorage(), engine }: { setup?: () => Promise<string>; open?: () => Promise<Storage>; engine?: Engine } = {}) {
+function started({ setup = async () => 'GridKit', open = async () => memoryStorage(), engine, solver: file = { tmax: 1 } }: { setup?: () => Promise<string>; open?: () => Promise<Storage>; engine?: Engine; solver?: SolverFile } = {}) {
   const said: RunUpdate[] = [], stop = vi.fn(), given: unknown[] = [];
   let report: ((event: EngineEvent) => void) | undefined;
   const solver = workerSolver({ versions: { GridKit: 'test' }, models: Models.empty, setup, worker() {
@@ -21,7 +21,7 @@ function started({ setup = async () => 'GridKit', open = async () => memoryStora
     serveRun<string>(port1, setup => engine ?? { run(solver, files, hear) { given.push(setup, solver, Object.keys(files)); report = hear; return { stop }; } }, open);
     return port2;
   } });
-  const run = solver.start({ solver: { tmax: 1 }, files: { 'a.case.msgpack': new Blob(['x']) }, baseHz: 60, events: [] }, update => said.push(update));
+  const run = solver.start({ solver: file, files: { 'a.case.msgpack': new Blob(['x']) }, baseHz: 60, events: [] }, update => said.push(update));
   return { run, said, stop, given, last: () => said.at(-1), engine: () => vi.waitFor(() => report ?? Promise.reject(new Error('The engine has not started.'))) };
 }
 const ended = (run: ReturnType<typeof started>, state: string) => vi.waitFor(() => expect(run.last()).toMatchObject({ state }));
@@ -61,6 +61,14 @@ it('fails a run that records nothing, or what cannot be trusted, and says what t
     expect(study.last()!.error).toEqual(error);
     expect(study.stop).toHaveBeenCalled();
   }
+});
+
+it('stops a run that would record more than fits before its first row', async () => {
+  const study = started({ solver: { tmax: 10, dt_monitor: 1 }, open: async () => memoryStorage(100) }), report = await study.engine();
+  report({ kind: 'fields', fields });
+  await ended(study, 'failed');
+  expect(study.last()).toMatchObject({ rows: 0, error: { code: 'storage', message: 'Recording exceeds session memory. Record fewer signals or shorten the run.' } });
+  expect(study.stop).toHaveBeenCalled();
 });
 
 it('stops a run at once and keeps what it recorded, and hears nothing of the engine after', async () => {

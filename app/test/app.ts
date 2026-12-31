@@ -12,6 +12,13 @@ export const json = (name: string, value: unknown) => name.endsWith('.msgpack')
 export const openFiles = (page: Page, ...files: ReturnType<typeof json>[]) =>
   page.getByLabel('Open case files', { exact: true }).setInputFiles(files);
 
+/** Loads the page again once it has kept its case, as `kept` says of it, and waits for the case to be open again. */
+export async function reload(page: Page, kept: Record<string, unknown> = {}) {
+  await expect.poll(() => page.evaluate(() => history.state)).toMatchObject(kept);
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^Case menu, / })).toBeVisible();
+}
+
 type DockTab = 'Config' | 'Results' | 'Mappings' | 'Model';
 /** Shows the dock's tab `name`, and answers its panel. */
 export async function openDock(page: Page, name: DockTab) {
@@ -21,6 +28,11 @@ export async function openDock(page: Page, name: DockTab) {
   if (!await panel.isVisible()) await tab.click();
   await expect(panel).toBeVisible();
   return panel;
+}
+
+/** Runs the case from the dock's Config, which gives way to Results. */
+export async function runCase(page: Page) {
+  await (await openDock(page, 'Config')).getByRole('button', { name: 'Run simulation', exact: true }).click();
 }
 
 /** Closes the dock, which leaves the network the whole workspace. */
@@ -84,26 +96,62 @@ export async function mappingRow(page: Page, mark: string, property: string) {
 export async function mappingMenu(page: Page, mark: string, property: string) {
   if (await (await mappingRow(page, mark, property)).count()) await (await editMapping(page, mark, property)).getByRole('button', { name: /^Signal: / }).click();
   else await (await mappingPicker(page, mark)).getByRole('button', { name: property, exact: true }).click();
-  const menu = page.getByRole('menu', { name: `${mark} ${(property === 'X' ? property : property.toLowerCase())}`, exact: true });
+  const menu = page.getByRole('menu', { name: `${mark} ${property.toLowerCase()}`, exact: true });
   await expect(menu).toBeVisible();
   return menu;
 }
 /** Shows the dock's table of what the case or its state gives each element, and answers its panel. */
-export async function showTable(page: Page, name: 'Model' | 'State') {
-  const panel = await openDock(page, 'Model'), pressed = String(name === 'State');
-  const state = panel.getByRole('group', { name: 'Table controls' }).getByRole('button', { name: 'State', exact: true });
-  if (await state.getAttribute('aria-pressed') !== pressed) await state.click();
-  await expect(state).toHaveAttribute('aria-pressed', pressed);
+export async function showTable(page: Page, name: 'Parameters' | 'State') {
+  const panel = await openDock(page, 'Model');
+  const table = panel.getByRole('group', { name: 'Table', exact: true }).getByRole('button', { name, exact: true });
+  await table.click();
+  await expect(table).toHaveAttribute('aria-pressed', 'true');
   return panel;
 }
 
 export async function editMapping(page: Page, mark: string, property: string) {
   const dock = await openDock(page, 'Mappings');
   const group = dock.getByRole('group', { name: mark, exact: true });
-  const editor = group.getByRole('region', { name: mark + ' ' + (property === 'X' ? property : property.toLowerCase()), exact: true });
+  const editor = group.getByRole('region', { name: mark + ' ' + property.toLowerCase(), exact: true });
   if (!await editor.isVisible()) await (await mappingRow(page, mark, property)).click();
   await expect(editor).toBeVisible();
   return editor;
+}
+
+/** Has the next run record `signals` of a class, from the dock's Config. */
+export async function monitorSignals(page: Page, scope: string, ...signals: string[]) {
+  const group = (await openDock(page, 'Config')).locator('details').filter({ has: page.locator('summary').getByText(scope, { exact: true }) });
+  if (!await group.evaluate((details: HTMLDetailsElement) => details.open)) await group.locator('summary').click();
+  for (const signal of signals) {
+    const button = group.getByRole('button', { name: new RegExp('^' + signal + '\\b') });
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+  }
+}
+
+/** Opens what the plot can draw along an axis or by color. */
+export async function plotMenu(page: Page, property: 'Y' | 'X' | 'Color') {
+  const dock = await openDock(page, 'Results');
+  await dock.getByRole('button', { name: new RegExp(`^Plot ${property}: `) }).click();
+  const menu = dock.getByRole('menu', { name: 'Plot ' + property, exact: true });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** Has the plot draw `signal` of a class, or what it offers without one. */
+export async function plotSignal(page: Page, property: 'Y' | 'X' | 'Color', signal: string, scope?: string) {
+  const menu = await plotMenu(page, property);
+  if (scope) await menu.getByRole('menuitem', { name: scope, exact: true }).click();
+  await menu.getByRole('menuitemradio', { name: new RegExp('^' + signal + '\\b') }).click();
+}
+
+/** Opens how the plot scales an axis or its colors. */
+export async function plotScale(page: Page, property: 'Y' | 'X' | 'Color') {
+  const menu = await plotMenu(page, property);
+  await menu.getByRole('menuitem', { name: 'Scale', exact: true }).press('ArrowRight');
+  const scale = page.getByRole('dialog', { name: 'Scale', exact: true });
+  await expect(scale).toBeVisible();
+  return scale;
 }
 
 export async function openCurve(editor: Locator) {

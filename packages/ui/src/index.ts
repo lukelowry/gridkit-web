@@ -7,6 +7,6 @@ export { mark, marked } from './marks.js';
 export { shortcutHint, shortcuts, type Command, type MenuGroups, type MenuItem, type ShortcutId, type Submenu } from './menu.js';
 export { getNotices, Notices, setNotices } from './notices.svelte.js';
 export { reorder } from './reorder.js';
-export { columnWidth, type TableColumn, type TableSort, type TableSource } from './table.js';
+export { columnWidth, type TableColumn, type TableRows, type TableSort } from './table.js';
 export { colorHex, themeColors } from './theme.js';
 export { viewportBounds } from './viewport.js';

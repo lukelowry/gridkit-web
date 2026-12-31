@@ -22,8 +22,6 @@ export interface Drawing {
   /** Where the site or the projection holds the camera. One without a center or zoom still frames the case. */
   readonly camera?: NetworkSite['camera'];
   readonly space: 'plane' | 'mercator' | 'globe';
-  /** Whom its map credits. */
-  readonly attribution?: string;
   /** The tables its elements are rows of, which frame it; none where the case has nothing to draw. */
   readonly tables: readonly [data: string, table: string][];
   readonly reads: {
@@ -192,7 +190,7 @@ export function draw(drawn: Drawn, { recorded, switching = false, geography }: B
     ease: recorded || reduce ? 0 : site.ease ?? v.animationMs / 1000,
   };
   return {
-    scene, categories, space: earth ? projection : 'plane', ...camera && { camera }, ...layers.length && map?.attribution && { attribution: map.attribution },
+    scene, categories, space: earth ? projection : 'plane', ...camera && { camera },
     tables: own.flatMap(mark => document.count(marks[mark].target) ? [[dataset, marks[mark].table]] : []),
     reads: { case: caseColumns, state: { of: state, columns: stateColumns }, partition: { of: partition, names: memberships } },
     failures: errors => errors.map(({ steps, path, reason }) => {

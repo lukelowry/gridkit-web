@@ -1,8 +1,9 @@
 import type { FieldInfo } from 'formats';
 import type { Colormap, Expr, ExprNode } from 'latkit';
 import type { Extent } from 'solver';
-import { curveExpression, extentOf, identityRamp, validateCurve, type Curve } from './curve.js';
-import { drawn, type Look, type Palette } from './palettes.js';
+import * as z from 'zod';
+import { curveExpression, curveSchema, extentOf, identityRamp, validateCurve, type Curve } from './curve.js';
+import { drawn, paletteSchema, type Look, type Palette } from './palettes.js';
 
 /**
  * What a property of a mark is mapped by, as its editor shows it and as it is kept. A `scale` runs a number through a curve to the
@@ -18,9 +19,17 @@ export type Mapping =
   /** A color for each series, which reads no signal. */
   | { readonly kind: 'series'; readonly palette: Colormap };
 export type Scaled = Extract<Mapping, { curve: Curve }>;
+const scaled = { field: z.string(), magnitude: z.boolean(), curve: curveSchema };
+/** A mapping as it is kept. */
+export const mappingSchema: z.ZodType<Mapping> = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('off') }),
+  z.object({ kind: z.literal('field'), field: z.string() }),
+  z.object({ kind: z.literal('scale'), ...scaled }),
+  z.object({ kind: z.literal('colormap'), ...scaled, palette: paletteSchema }),
+]);
 
 /** What a property takes at most: a size is never negative, and an opacity or a place along a line is a fraction. */
-export type Limit = 'nonnegative' | 'fraction';
+type Limit = 'nonnegative' | 'fraction';
 /** A property of a mark a signal can map to: its name, how it is edited, what it outputs unless told otherwise, and which signals it takes. */
 export interface Property {
   readonly path: string;
