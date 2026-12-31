@@ -1,0 +1,25 @@
+{
+  "name": "monitor",
+  "private": true,
+  "type": "module",
+  "sideEffects": [
+    "*.svelte"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./*.svelte": "./src/*.svelte"
+  },
+  "dependencies": {
+    "case": "workspace:*",
+    "formats": "workspace:*",
+    "latkit": "catalog:",
+    "mapping": "workspace:*",
+    "preferences": "workspace:*",
+    "renderer": "workspace:*",
+    "run": "workspace:*",
+    "solver": "workspace:*",
+    "svelte": "catalog:",
+    "ui": "workspace:*",
+    "zod": "catalog:"
+  }
+}

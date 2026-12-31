@@ -1,0 +1,35 @@
+import type { SolverFile } from 'formats';
+
+/**
+ * What a run records, as GridKit's binary output lists it. A row holds time, then a block for each variable of each entry in turn:
+ * a value for each of the entry's `ids`. The engine orders the ids, so a partition can change them.
+ */
+export type RecordedFields = readonly { readonly class: string; readonly variables: readonly string[]; readonly ids: readonly string[] }[];
+/** The files a solver file names, by the name it gives each. */
+export type Files = Readonly<Record<string, Blob>>;
+/** What went wrong: a code to act on, and a message to show. */
+export interface Failure { readonly code: string; readonly message: string }
+
+/** What an engine reports as it runs: what it records, whole rows of [time, values…], its log a line at a time, and that it ended. */
+export type EngineEvent =
+  | { readonly kind: 'fields'; readonly fields: RecordedFields }
+  | { readonly kind: 'rows'; readonly rows: Float64Array<ArrayBuffer> }
+  | { readonly kind: 'log'; readonly text: string }
+  | { readonly kind: 'end'; readonly error?: Failure };
+
+/** All a solver has to be. Storage, tiles, frequencies and downloads are the same for each. */
+export interface Engine {
+  run(solver: SolverFile, files: Files, report: (event: EngineEvent) => void): { stop(): void };
+}
+
+/**
+ * A run's failure. Its codes: invalid, unavailable, storage, output (a recording that cannot be trusted), simulation (what the engine
+ * says) and internal.
+ */
+export class SolverError extends Error {
+  constructor(readonly code: string, message: string) { super(message); this.name = 'SolverError'; }
+}
+export function failureOf(cause: unknown, fallback = 'internal'): Failure {
+  const { code, message } = (cause ?? {}) as { code?: unknown; message?: unknown };
+  return { code: typeof code === 'string' ? code : fallback, message: typeof message === 'string' && message ? message : String(cause) };
+}

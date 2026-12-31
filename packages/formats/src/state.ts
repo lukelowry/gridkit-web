@@ -1,17 +1,9 @@
-import * as z from 'zod';
-import { type CompiledFile, bytesSchema, compiled, unpack, words } from './messagepack.js';
-import { freeze, type JsonObject } from './case.js';
-import type { FileIndex } from './case-file.js';
+import { Reader, unpack, type Bytes } from './messagepack.js';
 import type { CaseDocument, RowAddress } from './document.js';
-import { observedSchema, targetKey, type ElementTarget, type FieldInfo, type Observed } from './fields.js';
-
-/** The index gconnect writes beside a state's values. */
-const indexSchema = z.object({
-  kind: z.literal('state'), digest: z.string(), caseDigest: z.string(),
-  buses: bytesSchema.exactOptional(), devices: bytesSchema.exactOptional(),
-  offline: z.array(z.string()), issues: z.array(z.string()),
-  groups: z.array(z.object({ collection: z.enum(['buses', 'devices']), name: z.string(), fields: z.record(z.string(), observedSchema) })),
-});
+import { targetKey, type ElementTarget } from './elements.js';
+import { observe, type FieldInfo, type Observed } from './fields.js';
+import { freeze, type JsonObject } from './json.js';
+import { busState } from './network.js';
 
 type Counts = { total: number; observed: Map<string, Observed> };
 
@@ -22,44 +14,79 @@ export interface State {
   read(at: RowAddress | undefined): JsonObject | undefined;
 }
 
-export async function readState(file: CompiledFile, owner: FileIndex) {
-  const { index, data } = await compiled(file, 'state', indexSchema, owner.digest);
-  const offsets = { buses: index.buses && words(index.buses), devices: index.devices && words(index.devices) };
-  const counts = new Map<string, Counts>();
-  for (const collection of ['buses', 'devices'] as const) {
-    const keys = owner.keys[collection], column = offsets[collection];
-    if (column && column.length !== 2 * keys.ids.length) throw new Error('Invalid state index.');
-    counts.set(targetKey({ collection }), { total: keys.ids.length, observed: new Map() });
-    for (const [name, indices] of keys.classes)
-      counts.set(targetKey({ collection, class: name }), { total: indices.length, observed: new Map() });
-  }
-  for (const { collection, name, fields } of index.groups) {
-    const all = counts.get(targetKey({ collection }))!, own = counts.get(targetKey({ collection, class: name }))!;
-    for (const [key, field] of Object.entries(fields)) {
-      own.observed.set(key, field);
-      const prior = all.observed.get(key);
-      if (!prior) all.observed.set(key, { ...field });
-      else { prior.present += field.present; if (prior.kind !== field.kind) prior.kind = null; }
+/** Reads a state against its case, matching rows by identifier as GridKit does. */
+export function indexState(bytes: Bytes, owner: CaseDocument): State {
+  const reader = new Reader(bytes), offline: string[] = [], issues: string[] = [], counts = new Map<string, Counts>();
+  /** Where each row's values start and end, by collection. */
+  const places: { buses?: Uint32Array; devices?: Uint32Array } = {};
+  for (const target of [{ collection: 'buses' }, { collection: 'devices' }, ...owner.targets] as const)
+    if (target.collection !== 'signals') counts.set(targetKey(target), { total: owner.count(target), observed: new Map() });
+
+  function indexRows(collection: 'buses' | 'devices') {
+    const nativeIds = owner.identifiers(collection), given: string[] = [], spans: number[] = [];
+    for (let n = reader.map(); n > 0; n--) {
+      given.push(reader.text());
+      spans.push(reader.at);
+      reader.skip();
+      spans.push(reader.at);
     }
+    const end = reader.at, place = places[collection] = new Uint32Array(nativeIds.length * 2), all = counts.get(targetKey({ collection }))!.observed;
+    // A state that lists its case's rows in their order needs no lookup.
+    const entries = given.length === nativeIds.length && given.every((id, i) => id === String(nativeIds[i]))
+      ? undefined : new Map(given.map((id, i) => [id, i]));
+    const matched = new Uint8Array(given.length);
+    let missing = 0;
+    for (const target of owner.targets) {
+      if (target.collection !== collection) continue;
+      const { observed } = counts.get(targetKey(target))!;
+      for (const row of owner.indices(target)) {
+        const entry = entries ? entries.get(String(nativeIds[row])) : row;
+        if (entry === undefined) { missing++; continue; }
+        matched[entry] = 1;
+        reader.at = place[row * 2] = spans[entry * 2]!;
+        place[row * 2 + 1] = spans[entry * 2 + 1]!;
+        for (let n = reader.map(); n > 0; n--) {
+          const key = reader.key();
+          observe(observed, key, reader.kind());
+          if (key === 'in_service' && reader.isFalse) offline.push(given[entry]!);
+          reader.skip();
+        }
+      }
+      for (const [key, { present, kind }] of observed) {
+        const field = all.get(key);
+        if (!field) all.set(key, { present, kind });
+        else { field.present += present; if (field.kind !== kind) field.kind = null; }
+      }
+    }
+    reader.at = end;
+    if (collection === 'buses' && missing) issues.push(missing === 1 ? '1 bus has no state.' : `${missing} buses have no state.`);
+    const unknown = given[matched.indexOf(0)];
+    if (unknown !== undefined) issues.push(`State contains unknown ${collection}, such as ${collection === 'buses' ? 'bus' : 'device'} ${unknown}.`);
   }
-  const value: State = {
-    issues: index.issues, offline: index.offline, counts,
+
+  for (let n = reader.map(); n > 0; n--) {
+    const key = reader.key();
+    if (key === 'buses' || key === 'devices') indexRows(key);
+    else reader.skip();
+  }
+  reader.end();
+  if (!places.buses && owner.count({ collection: 'buses' })) issues.push('No buses have state.');
+  return {
+    offline, issues, counts,
     read(at) {
-      if (!at || at.collection === 'signals') return;
-      const column = offsets[at.collection];
-      if (!column) return;
-      const first = column[at.index * 2]!, end = column[at.index * 2 + 1]!;
-      if (end) return unpack<JsonObject>(data.subarray(first, end));
+      const place = at && at.collection !== 'signals' ? places[at.collection] : undefined;
+      if (!at || !place) return;
+      const start = place[at.index * 2]!, end = place[at.index * 2 + 1]!;
+      if (end) return unpack<JsonObject>(bytes.subarray(start, end));
     },
   };
-  return { digest: index.digest, size: data.length, value };
 }
 
 export function stateFields(document: CaseDocument, state: State, target: ElementTarget): readonly FieldInfo[] {
   const count = state.counts.get(targetKey(target));
   if (!count) return [];
   const targets = target.class === undefined ? document.targets.filter(item => item.collection === target.collection) : [target];
-  const declared = target.collection === 'buses' ? document.network.busState : targets.flatMap(item => document.models.get(item.class!)?.initial_values ?? []);
+  const declared = target.collection === 'buses' ? busState : targets.flatMap(item => document.models.get(item.class!)?.initial_values ?? []);
   const { total, observed } = count;
   const definitions = new Map(declared.map(field => [field.name, field]));
   return freeze([...new Set([...definitions.keys(), ...observed.keys()])].map((id): FieldInfo => {

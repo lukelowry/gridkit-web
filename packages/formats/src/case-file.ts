@@ -1,100 +1,227 @@
-import * as z from 'zod';
-import type { Models } from './models.js';
-import type { monitorsOf } from './monitors.js';
-import { type CompiledFile, bytesSchema, compiled, positions, words } from './messagepack.js';
-import { collections, freeze, type Bus, type Collection, type Device, type ElementRef, type Signal } from './case.js';
-import { CaseRows, CaseDocument, type CaseKeys, type CaseFields } from './document.js';
-import { observedSchema, targetKey, type FieldInfo, type FieldGroup } from './fields.js';
-import type { NetworkModel } from './connections.js';
+import type { CaseKeys } from './document.js';
+import { identifiers, rowsByIdentifier, type Collection } from './elements.js';
+import { observe, type FieldGroup, type Observed } from './fields.js';
+import { record, type JsonObject } from './json.js';
+import { Reader, type Bytes } from './messagepack.js';
+import { branch, nominalVoltage } from './network.js';
 
-type RowOffsets = Record<Collection, Uint32Array>;
-export interface ReadinessIssue { readonly field: string; readonly message: string }
-export interface CaseIssue extends ReadinessIssue { readonly ref: ElementRef | null }
-
-export interface CaseReader {
-  readonly network: NetworkModel;
-  readRow(bytes: Uint8Array, offsets: Uint32Array, index: number): Bus | Device | Signal;
-  caseIssues(document: CaseDocument): CaseIssue[];
-  monitoredOutputs(document: CaseDocument): ReadonlyMap<string, ReadonlySet<string>>;
-  monitors: typeof monitorsOf;
+/** The GridKit case format. */
+export interface Bus extends JsonObject {
+  readonly number: number;
+  readonly class: string;
+  readonly name: string;
+  readonly params: JsonObject;
+}
+export interface Device extends JsonObject {
+  readonly id: string;
+  readonly class: string;
+  readonly ports: Readonly<Record<string, number>>;
+  readonly params: JsonObject;
+}
+export interface Signal extends JsonObject {
+  readonly signal_id: number;
+  readonly name: string;
+}
+export interface Case extends JsonObject {
+  readonly header: JsonObject;
+  readonly params: JsonObject;
+  readonly buses: readonly Bus[];
+  readonly devices: readonly Device[];
+  readonly signals?: readonly Signal[] | undefined;
 }
 
-type Bytes = Uint8Array<ArrayBuffer>;
-/** One value for each row, checked where it lies: a large case has a million of them. */
-const perRow = <T>(is: (value: unknown) => value is T) => z.custom<T[]>(value => Array.isArray(value) && value.every(is));
-const rowsSchema = {
-  ids: perRow((value): value is string => typeof value === 'string'),
-  nativeIds: perRow((value): value is string | number => typeof value === 'string' || typeof value === 'number'),
-  names: perRow((value): value is string | null => typeof value === 'string' || value === null),
-  offsets: bytesSchema,
-  classes: z.array(z.object({ name: z.string(), rows: bytesSchema, fields: z.record(z.string(), observedSchema) })),
-};
-/** The index gconnect writes beside a case's rows. */
-const indexSchema = z.object({
-  kind: z.literal('case'), digest: z.string(),
-  info: z.custom<CaseKeys['info']>(value => typeof value === 'object' && value !== null),
-  buses: z.object({ ...rowsSchema, columns: z.record(z.string(), bytesSchema) }),
-  devices: z.object({ ...rowsSchema, from: bytesSchema, to: bytesSchema }),
-  signals: z.object(rowsSchema),
-});
-type Encoded = z.infer<typeof indexSchema>;
+export interface Details {
+  readonly name: string;
+  readonly description: string;
+  readonly notes: string;
+  readonly baseHz: number;
+  readonly baseVA: number;
+}
 
+/** What opening a case reads of its file, to give a `CaseDocument` in any thread. Its rows stay packed, each found by its offset. */
 export interface FileIndex extends CaseKeys {
   bytes: Bytes;
-  digest: string;
-  offsets: RowOffsets;
+  offsets: Record<Collection, Uint32Array>;
   names: Record<Collection, (string | null)[]>;
   coordinates: Record<string, Float64Array>;
   from: Uint32Array;
   to: Uint32Array;
 }
 
-export function caseFields(document: CaseDocument): CaseFields {
-  const fields = new Map<string, readonly FieldInfo[]>();
-  for (const target of [...document.targets, ...collections.map(collection => ({ collection }))])
-    fields.set(targetKey(target), document.fields(target));
-  return { targets: document.targets, fields };
+const [longitude, latitude, x, y] = ['geographic.longitude', 'geographic.latitude', 'network.x', 'network.y'].map(axis => 'placement.' + axis) as
+  [string, string, string, string];
+const kv = nominalVoltage.slice('params.'.length);
+
+/** The rows of one class, and what their fields hold. `texts` are the values its text parameters take. */
+interface ClassRows {
+  readonly rows: number[];
+  readonly own: Map<string, Observed>;
+  readonly ports: Map<string, Observed>;
+  readonly params: Map<string, Observed>;
+  readonly texts: Map<string, Set<string>>;
+}
+interface Section {
+  readonly offsets: Uint32Array;
+  readonly nativeIds: (string | number)[];
+  readonly names: (string | null)[];
+  /** The identities the file supplies, by row. */
+  readonly supplied: Map<number, string>;
+  readonly classes: Map<string, ClassRows>;
+  readonly coordinates: Record<string, Float64Array>;
+  /** The two bus numbers of each branch in turn. */
+  readonly ends: number[];
 }
 
-/** Read only the compiled column index. The native payload stays packed. */
-export async function indexFile(file: CompiledFile): Promise<FileIndex> {
-  const { index, data } = await compiled(file, 'case', indexSchema);
-  return caseIndex(index, data);
-}
+function indexRows(reader: Reader, collection: Collection): Section {
+  const count = reader.list(), identifier = identifiers[collection], columns = collection === 'buses' ? [longitude, latitude, x, y, nominalVoltage] : [];
+  const section: Section = { offsets: new Uint32Array(count + 1), nativeIds: [], names: [], supplied: new Map(), classes: new Map(),
+    coordinates: Object.fromEntries(columns.map(name => [name, new Float64Array(count).fill(NaN)])), ends: [] };
+  const { offsets, nativeIds, names, supplied, classes, coordinates, ends } = section;
+  let row = 0;
 
-export function caseIndex(index: Encoded, data: Bytes): FileIndex {
-  const keys = {} as CaseKeys['keys'], offsets = {} as RowOffsets, names = {} as FileIndex['names'];
-  const observed: FieldGroup[] = [];
-  for (const collection of collections) {
-    const encoded = index[collection];
-    const { ids, nativeIds } = encoded;
-    const classes = new Map<string, Uint32Array<ArrayBuffer>>();
-    for (const { name, rows, fields } of encoded.classes) {
-      const indices = positions(rows);
-      if (indices.length && indices[indices.length - 1]! >= ids.length) throw new Error('Invalid class index.');
-      classes.set(name, indices);
-      observed.push({ target: { collection, class: name }, total: indices.length, fields });
+  function place(own: ClassRows['own'], axes: readonly [string, string], point: readonly [number, number]) {
+    axes.forEach((axis, i) => {
+      observe(own, axis, 'number');
+      if (coordinates[axis]) coordinates[axis][row] = point[i]!;
+    });
+  }
+
+  try {
+    for (; row < count; row++) {
+      let kind = collection === 'signals' ? 'Signal' : '', name: string | null = null, params = 0, extension = 0;
+      let ui: { id?: unknown; placement?: unknown } | undefined;
+      const ports: number[] = [];
+      offsets[row] = reader.at;
+      for (let n = reader.map(); n > 0; n--) {
+        const key = reader.key();
+        if (key === 'class') kind = reader.key();
+        else if (key === identifier) nativeIds[row] = collection === 'devices' ? reader.text() : reader.number();
+        else if (key === 'name' && reader.kind() === 'text') name = reader.text();
+        else if (key === '$ui') ui = reader.value();
+        else {
+          // A row's class can follow its fields, which are counted by class.
+          if (key === 'params') params = reader.at;
+          else if (key === 'extension') extension = reader.at;
+          else if (key === 'ports' || key === 'ports_in' || key === 'ports_out') ports.push(reader.at);
+          reader.skip();
+        }
+      }
+      const next = reader.at, id = nativeIds[row];
+      if (id === undefined || Number.isNaN(id)) throw new Error(`Expected ${identifier}.`);
+      if (!kind) throw new Error('Expected class.');
+      let group = classes.get(kind);
+      if (!group) classes.set(kind, group = { rows: [], own: new Map(), ports: new Map(), params: new Map(), texts: new Map() });
+      group.rows.push(row);
+      names.push(name);
+      if (name !== null) observe(group.own, 'name', 'text');
+
+      const first = ends.length, joins = collection === 'devices' && kind === branch.target.class;
+      if (joins) ends.push(NaN, NaN);
+      for (const at of ports) {
+        reader.at = at;
+        for (let n = reader.map(); n > 0; n--) {
+          const port = reader.key(), end = joins ? branch.ports.indexOf(port as 'bus1') : -1;
+          observe(group.ports, port, 'reference');
+          if (end < 0) reader.skip();
+          else ends[first + end] = reader.number();
+        }
+      }
+      if (params) {
+        reader.at = params;
+        for (let n = reader.map(); n > 0; n--) {
+          const param = reader.key(), held = reader.kind();
+          observe(group.params, param, held);
+          if (held === 'text') {
+            let texts = group.texts.get(param);
+            if (!texts) group.texts.set(param, texts = new Set());
+            texts.add(reader.text());
+          } else if (param === kv && coordinates[nominalVoltage]) coordinates[nominalVoltage][row] = reader.number();
+          else reader.skip();
+        }
+      }
+      if (extension) {
+        reader.at = extension;
+        let east = NaN, north = NaN;
+        if (reader.isMap) for (let n = reader.map(); n > 0; n--) {
+          const key = reader.key();
+          if (key === 'longitude') east = reader.number();
+          else if (key === 'latitude') north = reader.number();
+          else reader.skip();
+        }
+        if (Math.abs(east) <= 180 && Math.abs(north) <= 90) place(group.own, [longitude, latitude], [east, north]);
+      }
+      if (ui) {
+        if (typeof ui.id !== 'string' || !ui.id) throw new Error('Expected $ui.id.');
+        supplied.set(row, ui.id);
+        const point = record(ui.placement)?.network;
+        if (Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)) place(group.own, [x, y], point as [number, number]);
+      }
+      reader.at = next;
     }
-    offsets[collection] = positions(encoded.offsets);
-    if (ids.length !== nativeIds.length || offsets[collection].length !== ids.length + 1 ||
-        offsets[collection][ids.length]! > data.length) throw new Error('Invalid case index.');
-    keys[collection] = { ids, nativeIds, classes };
-    names[collection] = encoded.names;
+  } catch (cause) {
+    throw new Error(`${collection}[${row}]: ${(cause as Error).message}`, { cause });
   }
-  const coordinates: FileIndex['coordinates'] = {};
-  for (const [key, bin] of Object.entries(index.buses.columns)) {
-    const column = bin.byteOffset % 8 ? bin.slice() : bin;
-    if (column.length !== keys.buses.ids.length * 8) throw new Error('Invalid bus column.');
-    coordinates[key] = new Float64Array(column.buffer, column.byteOffset, column.length / 8);
-  }
-  const from = words(index.devices.from), to = words(index.devices.to);
-  if (from.length !== to.length || from.length !== (keys.devices.classes.get('Branch')?.length ?? 0)) throw new Error('Invalid branch index.');
-  return { bytes: data, digest: index.digest, info: index.info, keys, offsets, names, coordinates, from, to, observed };
+  offsets[count] = reader.at;
+  return section;
 }
 
-/** A synchronous view of the worker's index over the same immutable file. */
-export function indexedDocument(reader: Pick<CaseReader, 'network' | 'readRow'>, index: FileIndex, models?: Models) {
-  freeze(index.info);
-  const rows = new CaseRows(index, (collection, i) => reader.readRow(index.bytes, index.offsets[collection], i));
-  return new CaseDocument(reader.network, rows, models);
+/** The fields of a class. Every row has the first few. */
+function fieldsOf(collection: Collection, { rows, own, ports, params, texts }: ClassRows): Record<string, Observed> {
+  const all = (kind: Observed['kind']) => ({ kind, present: rows.length });
+  return {
+    uuid: all('text'), [identifiers[collection]]: all(collection === 'devices' ? 'text' : 'number'),
+    ...collection !== 'signals' && { class: all('text') }, ...collection === 'buses' && { displayLabel: all('text') },
+    ...Object.fromEntries(own),
+    ...Object.fromEntries(Array.from(ports, ([name, field]) => ['ports.' + name, field])),
+    ...Object.fromEntries(Array.from(params, ([name, field]) => {
+      const categories = texts.get(name);
+      return ['params.' + name, categories ? { ...field, categories: [...categories].sort() } : field];
+    })),
+  };
+}
+
+/** Reads a case in one pass, without unpacking its rows. */
+export function indexCase(bytes: Bytes): FileIndex {
+  const reader = new Reader(bytes), sections: Partial<Record<Collection, Section>> = {};
+  const info: Record<string, unknown> = {};
+  for (let n = reader.map(); n > 0; n--) {
+    const key = reader.key();
+    if (key === 'buses' || key === 'devices' || key === 'signals') sections[key] = indexRows(reader, key);
+    else if (key === 'header' || key === 'params') info[key] = reader.value();
+    else reader.skip();
+  }
+  reader.end();
+  for (const key of ['header', 'params']) if (!record(info[key])) throw new Error(`Expected ${key}.`);
+  // A case can do without signals.
+  sections.signals ??= indexRows(new Reader(Uint8Array.of(0x90)), 'signals');
+  const { buses, devices, signals } = sections;
+  if (!buses || !devices) throw new Error(`Expected ${buses ? 'devices' : 'buses'}.`);
+
+  const supplied = new Set<string>();
+  for (const section of [buses, devices, signals]) for (const id of section.supplied.values()) {
+    if (supplied.has(id)) throw new Error(`Duplicate identity: ${id}.`);
+    supplied.add(id);
+  }
+  const observed: FieldGroup[] = [];
+  function rowsOf(collection: Collection, { nativeIds, supplied: own, classes }: Section) {
+    let made = 0;
+    const ids = nativeIds.map((_, row) => {
+      let id = own.get(row);
+      if (id === undefined) do id = collection[0]! + made++; while (supplied.has(id));
+      return id;
+    });
+    for (const [name, group] of classes)
+      observed.push({ target: { collection, class: name }, total: group.rows.length, fields: fieldsOf(collection, group) });
+    return { ids, nativeIds, classes: new Map(Array.from(classes, ([name, { rows }]) => [name, Uint32Array.from(rows)])) };
+  }
+  const keys = { buses: rowsOf('buses', buses), devices: rowsOf('devices', devices), signals: rowsOf('signals', signals) };
+
+  const rows = rowsByIdentifier(buses.nativeIds);
+  // A bus that is missing or ambiguous is past every row.
+  const endsAt = (end: 0 | 1) => Uint32Array.from({ length: devices.ends.length / 2 }, (_, i) => rows.get(devices.ends[i * 2 + end]!) ?? -1);
+  return {
+    bytes, info: info as unknown as FileIndex['info'], keys, observed, coordinates: buses.coordinates, from: endsAt(0), to: endsAt(1),
+    offsets: { buses: buses.offsets, devices: devices.offsets, signals: signals.offsets },
+    names: { buses: buses.names, devices: devices.names, signals: signals.names },
+  };
 }

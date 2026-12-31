@@ -1,0 +1,20 @@
+{
+  "name": "study",
+  "private": true,
+  "type": "module",
+  "sideEffects": [
+    "*.svelte"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./ConfigDock.svelte": "./src/ConfigDock.svelte"
+  },
+  "dependencies": {
+    "case": "workspace:*",
+    "formats": "workspace:*",
+    "library": "workspace:*",
+    "solver": "workspace:*",
+    "svelte": "catalog:",
+    "ui": "workspace:*"
+  }
+}

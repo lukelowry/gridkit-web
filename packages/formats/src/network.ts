@@ -1,21 +1,42 @@
-import { freeze } from './case.js';
-import { outputIds } from './monitors.js';
-import { branch, type NetworkModel, type PortDefinition, type Ports } from './connections.js';
-import type { ElementRecord } from './document.js';
-import type { ElementTarget } from './fields.js';
+import type { Case, Details } from './case-file.js';
+import { matches, type ElementRecord, type ElementTarget } from './elements.js';
+import { freeze } from './json.js';
 import type { Models } from './models.js';
 
-const busClasses: ReadonlyMap<string, string> = new Map([
+export interface PortDefinition {
+  readonly label: string;
+  readonly target: 'buses' | 'signals';
+  readonly direction: 'in' | 'out' | 'both';
+}
+export type Ports = Readonly<Record<string, PortDefinition>>;
+
+/** Two-terminal lines use these endpoints in the shared in-memory network. */
+export const branch = {
+  target: { collection: 'devices', class: 'Branch' },
+  ports: ['bus1', 'bus2'],
+  matches: (row: ElementRecord): boolean => matches(branch.target, row),
+} as const;
+
+export const nominalVoltage = 'params.kv';
+
+/** GridKit monitors used by default. */
+export const outputIds = {
+  voltage: 'Vm',
+  angle: 'Va',
+  speedDeviation: 'omega',
+} as const;
+
+export const busClasses: ReadonlyMap<string, string> = new Map([
   ['Bus', 'Bus'], ['BusInfinite', 'Infinite bus'],
   ['SignalVoltageIn', 'Voltage input bus'], ['SignalVoltageOut', 'Voltage output bus'],
 ]);
 
-const busState = freeze([
+export const busState = freeze([
   { name: 'Vr', units: 'p.u.', description: 'Voltage, real' },
   { name: 'Vi', units: 'p.u.', description: 'Voltage, imaginary' },
 ] as const);
 
-const busMonitors = freeze([
+export const busMonitors = freeze([
   { name: 'Vr', units: 'p.u.', description: 'Real voltage' },
   { name: 'Vi', units: 'p.u.', description: 'Imaginary voltage' },
   { name: outputIds.voltage, units: 'p.u.', description: 'Voltage magnitude' },
@@ -23,7 +44,7 @@ const busMonitors = freeze([
 ] as const);
 
 /** Bus signal ports have separate native input and output groups. Devices use one flat ports object. */
-function declaredPorts(target: ElementTarget, models: Models): Ports {
+export function declaredPorts(target: ElementTarget, models: Models): Ports {
   const ports: Record<string, PortDefinition> = Object.create(null);
   if (target.collection === 'buses' && (target.class === 'SignalVoltageIn' || target.class === 'SignalVoltageOut')) {
     for (const name of ['vr', 'vi', 'ir', 'ii']) {
@@ -47,7 +68,7 @@ function declaredPorts(target: ElementTarget, models: Models): Ports {
   return freeze(ports);
 }
 
-function readPorts(row: ElementRecord<'buses' | 'devices'>, definition: Ports) {
+export function readPorts(row: ElementRecord<'buses' | 'devices'>, definition: Ports) {
   const { ports: flat, ...value }: Record<string, unknown> = row.value;
   const ports: Record<string, number> = { ...flat as Record<string, number> };
   if (row.ref.collection === 'buses') for (const group of ['ports_in', 'ports_out'] as const) {
@@ -66,12 +87,7 @@ function readPorts(row: ElementRecord<'buses' | 'devices'>, definition: Ports) {
   return { ...value, ports };
 }
 
-export const network: NetworkModel = {
-  busClasses, busState, busMonitors, declaredPorts, readPorts,
-  detailsOf({ header, params }) {
-    return {
-      name: String(header.case_name), description: String(header.case_description), notes: String(header.case_comments),
-      baseHz: Number(params.freq_base), baseVA: Number(params.va_base),
-    };
-  },
-};
+export const detailsOf = ({ header, params }: Pick<Case, 'header' | 'params'>): Details => ({
+  name: String(header.case_name), description: String(header.case_description), notes: String(header.case_comments),
+  baseHz: Number(params.freq_base), baseVA: Number(params.va_base),
+});

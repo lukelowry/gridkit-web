@@ -1,11 +1,17 @@
-export type { Solver, Engine, Run, RunState, RunUpdate, Progress, ArtifactName, Artifact, TimeRange } from './solver.js';
-export { SolverError, isTerminal } from './solver.js';
-export type { ResultReader, RowsQuery } from './results.js';
-export { recordingFits } from './results.js';
-export { sessionStorageBytes } from './storage/memory.js';
-export { sessionDirectories, storageUnavailable } from './storage/opfs.js';
-export { openReader, RunResults, type ResultSource } from './results/client.js';
-export { answerRequests, Requests, type Answering } from './requests.js';
-export { openSolver } from './open.js';
-export { affine, referenceRow, type Basis, type ExtentQuery, type Followed, type Plan, type ResultBatch, type RowOf } from './results/protocol.js';
-export { derivedColumn, derivedOutput, derivedOutputs, frequencyOffset, recordedField, type Derived, type DerivedContext } from './results/derived.js';
+// An engine, and the worker that serves its runs.
+export { failureOf, SolverError } from './engine.js';
+export type { Engine, EngineEvent, Failure, Files, RecordedFields } from './engine.js';
+export { serveRun } from './serve.js';
+export { memoryStorage } from './storage.js';
+
+// A solver, as the page holds it.
+export { isTerminal, workerSolver } from './run.js';
+export type { Run, RunTiles, RunUpdate, Solver } from './run.js';
+export type { TimeRange } from './rows.js';
+export type { Plan, TileLimits } from './tiles.js';
+export { affine, referenceRow } from './measure.js';
+export type { Basis, Extent, ExtentQuery, RowOf } from './measure.js';
+
+// What a run records, and what is derived of it.
+export { blocksOf, columnCount, recordingFits, type Block } from './fields.js';
+export { derivedOutput, derivedOutputs, frequencyOffset, recordedField, type Derived } from './derived.js';

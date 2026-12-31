@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { engineFiles, geography } from 'web/assets';
-import { buildId, version } from '../../apps/version.ts';
+import { engineFiles, geography } from '../../app/build/assets.ts';
+import { buildId, version } from '../../app/version.ts';
 import web from '../cloudflare/web.json' with { type: 'json' };
 import type { manifest } from './manifest.ts';
 
@@ -40,12 +40,11 @@ const config = await settings.json();
 const built = JSON.parse(await readFile(new URL('config.json', directory), 'utf8'));
 assert.deepEqual(config, built, 'deployed settings match this build');
 const { solver } = config;
-assert.equal(solver.kind, 'wasm');
-const module = new URL(solver.address, webUrl);
+const module = new URL(solver, webUrl);
 assert.equal(module.origin, webUrl.origin, 'same-origin WASM module');
 assert.match(release.web.wasm, /^sha256:[0-9a-f]{64}$/);
-assert.equal(solver.address, `engines/gridkit/${release.web.wasm.slice(7)}/DynamicSimulation.mjs`);
-const local = new URL(solver.address, directory);
+assert.equal(solver, `engines/gridkit/${release.web.wasm.slice(7)}/DynamicSimulation.mjs`);
+const local = new URL(solver, directory);
 await Promise.all(Object.entries(engineFiles).map(async ([file, type]) => {
   const response = await fetch(new URL(file, module));
   assert.equal(response.status, 200, file);

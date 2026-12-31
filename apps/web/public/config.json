@@ -1,4 +1,0 @@
-{
-  "library": "api/library/",
-  "solver": { "kind": "http", "address": "api/solvers/gridkit/" }
-}

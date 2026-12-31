@@ -1,0 +1,153 @@
+import {
+  grouped, measureOf, measureUnit, sampledName, signalAvailable, signalLabel, spreadOf, type OpenCase, type OpenState, type SampledField,
+} from 'case';
+import { monitoredOutputs, outputIds, targetKey, type FieldInfo, type Partition, type WantedOutput } from 'formats';
+import { checkMapping, defaultMapping, fieldOfMapping, type Mapping, type MappingGroup, type MappingRow, type SignalValues } from 'mapping';
+import type { Appearance } from 'preferences';
+import type { RunSession } from 'run';
+import { derivedOutput } from 'solver';
+import { draw, type Beside, type Drawing } from './drawing.js';
+import { onEarth, type NetworkPreferences } from './fields.js';
+import { geographyOptions, type MapStyle } from './geography.js';
+import { drawnBy, inherited, readable, signalsBy, stated, type Mappings, type Recorded } from './mappings.js';
+import { markNames, marks, marksOf, type Mark } from './marks.js';
+import { membershipOf, partitioned } from './partition.js';
+import { labelOf, propertiesOf, type NetworkProperty } from './properties.js';
+import type { NetworkSite } from './site.js';
+import { networkLook } from './theme.js';
+
+/** What the network is drawn from. Each function answers what holds now. */
+export interface NetworkInput {
+  readonly opened: OpenCase;
+  state(): OpenState | null;
+  partition(): Partition | null;
+  readonly preferences: NetworkPreferences;
+  readonly appearance: Pick<Appearance, 'theme' | 'motion' | 'contrast' | 'colors'>;
+  site(): { readonly network?: NetworkSite | undefined; readonly geography?: Readonly<Record<string, MapStyle>> | undefined };
+  /** The run shown, whose outputs its marks can be mapped by. */
+  run(): Pick<RunSession, 'outputsByTarget' | 'extent' | 'watch'> | null;
+}
+
+/** How a case is drawn: what its buses and branches are mapped by, and the scene that makes. */
+export class Network {
+  /** Its own mappings, which last as long as the case is open. */
+  #own = $state.raw<Mappings>({});
+  readonly opened: OpenCase;
+  constructor(private readonly input: NetworkInput) { this.opened = input.opened; }
+
+  readonly #site = $derived.by(() => this.input.site().network ?? {});
+  readonly #earth = $derived.by(() => onEarth(this.input.preferences.value, this.opened.document.geographic));
+  readonly #spread = $derived.by(() => spreadOf(this.opened.document, this.#earth ? 'geographic' : 'network'));
+  readonly #signals = $derived.by(() => signalsBy(this.opened.document, this.input.state(), this.input.partition()));
+  get #mapped() { return { own: this.#own, signals: this.#signals, settings: this.input.preferences.value }; }
+  /** The palettes and the ground its mappings are drawn in. */
+  readonly look = $derived.by(() => networkLook(this.input.preferences.value, this.input.appearance, this.#site));
+  /** The map under the case, or none. */
+  readonly map = $derived.by(() => this.#earth ? geographyOptions(this.input.site().geography, this.input.preferences.value.geography).style : undefined);
+  /** What draws while `recorded`, by mark and property. */
+  #drawn(recorded: Recorded) {
+    const mapped = this.#mapped;
+    return markNames.flatMap(mark => {
+      const labelled = drawnBy(mapped, mark, labelOf, recorded).length > 0;
+      return propertiesOf(mark, mapped.settings.styles, labelled).flatMap(property => drawnBy(mapped, mark, property, recorded))
+        .flatMap(reading => reading ? [{ target: marks[mark].target, reading }] : []);
+    });
+  }
+
+  /** What it reads of a run, once one is drawn. */
+  readonly sampled = $derived.by((): readonly SampledField[] => this.#drawn(() => true).flatMap(({ target, reading }) => {
+    const field = sampledName(reading.field);
+    return field === null ? [] : [{ ...target, field }];
+  }));
+  /** What a run has to record for it. */
+  readonly wanted = $derived.by((): readonly WantedOutput[] => [...new Map(this.sampled.map(({ field, ...target }) => {
+    const { output } = measureOf(field), wanted = { ...target, output: derivedOutput(output) ? outputIds.angle : output };
+    return [targetKey(target) + wanted.output, wanted];
+  })).values()]);
+  /** Whether any of its own mappings reads the state. */
+  readonly usesState = $derived.by(() => markNames.some(mark => Object.values(this.#own[mark] ?? {}).some(mapping => 'field' in mapping && stated(mapping))));
+
+  draw(beside: Beside): Drawing {
+    const { input } = this;
+    return draw({ document: this.opened.document, state: input.state(), partition: input.partition(), mapped: this.#mapped, look: this.look,
+      settings: input.preferences.value, motion: input.appearance.motion, site: this.#site, earth: this.#earth, map: this.map, spread: this.#spread }, beside);
+  }
+
+  /** How the partition holds the bus `id`: `Internal, East`. */
+  membership(id: string) {
+    const partition = this.input.partition();
+    return partition ? membershipOf(partition, id) : '';
+  }
+
+  // The panel of its mappings.
+  readonly customized = $derived(Object.keys(this.#own).length > 0);
+  readonly reset = () => { this.#own = {}; };
+  /** Drops the mappings that read the partition, as it is put away. */
+  clearPartition() {
+    for (const mark of markNames) for (const [path, mapping] of Object.entries(this.#own[mark] ?? {}))
+      if (partitioned(fieldOfMapping(mapping) ?? '')) this.#set(mark, path, undefined);
+  }
+  #set(mark: Mark, path: string, mapping: Mapping | undefined) {
+    const { [mark]: own, ...rest } = this.#own, { [path]: _, ...others } = own ?? {};
+    const next = mapping ? { ...others, [path]: mapping } : others;
+    this.#own = Object.keys(next).length ? { ...rest, [mark]: next } : rest;
+  }
+
+  readonly #values = $derived.by((): Readonly<Record<Mark, SignalValues>> => {
+    const { opened } = this, state = this.input.state(), run = this.input.run(), { baseHz } = opened.document.details;
+    const of = (mark: Mark): SignalValues => {
+      const { target } = marks[mark], recorded = (field: string) => sampledName(field) !== null;
+      const values: SignalValues = {
+        baseHz,
+        extent: async (of, signal) => recorded(of.field) ? run ? run.extent(target, of, signal) : null
+          : opened.extent(target, of.field, { state, magnitude: of.magnitude }, signal),
+        watch(of, signal, update, failed) {
+          if (recorded(of.field)) run?.watch(target, of, signal, update, failed);
+          else values.extent(of, signal).then(extent => { if (!signal.aborted) update(extent); }, cause => { if (!signal.aborted) failed(cause); });
+        },
+        examples: (field, signal) => opened.examples(target, field, state, signal),
+      };
+      return values;
+    };
+    return { buses: of('buses'), branches: of('branches') };
+  });
+
+  /** A row for each property of its marks, whether anything is mapped to it or not. */
+  readonly groups = $derived.by((): readonly MappingGroup[] => {
+    const { document } = this.opened, mapped = this.#mapped, run = this.input.run(), monitored = run?.outputsByTarget ?? monitoredOutputs(document);
+    return marksOf(document).map(mark => {
+      const { name, target } = marks[mark], key = targetKey(target), outputs = run?.outputsByTarget.get(key), held = monitored.get(key);
+      const signals = [...mapped.signals[mark].values()].filter(({ id }) => signalAvailable(id, outputs));
+      const there = readable(mapped, mark, () => !!run);
+      /** Whether a signal waits for the next run to record it. */
+      const later = (id: string) => { const output = sampledName(id); return output !== null && !held?.has(output); };
+      const row = (property: NetworkProperty): MappingRow => {
+        const { path, title } = property, own = mapped.own[mark]?.[path], inherits = inherited(mapped, mark, property).find(there);
+        const mapping = own?.kind === 'off' ? null : own ?? inherits ?? null, field = fieldOfMapping(mapping);
+        const reads = field && signalAvailable(measureOf(field).output, outputs) ? [measureOf(field)] : [], [read] = reads;
+        const labelOfSignal = (id: string) => (partitioned(id) ? mapped.signals[mark].get(id)?.label : undefined) ?? signalLabel(id);
+        return {
+          key: `${mark}/${path}`, property, name: title[0]!.toUpperCase() + title.slice(1), label: `${name} ${title}`, mapping, reads,
+          nextRun: reads.map(({ output }) => output).filter(later),
+          unit: read ? measureUnit(mapped.signals[mark].get(read.output)?.unit, read.basis) : '',
+          extents: read && sampledName(read.output) !== null ? { all: 'Whole simulation', shown: 'Each time step' } : { shown: 'Whole case' },
+          values: this.#values[mark], signalLabel: labelOfSignal,
+          choices() {
+            const offered = signals.filter(signal => property.takes(signal));
+            const choices: Pick<FieldInfo, 'id' | 'label'>[] = !read || offered.some(({ id }) => id === read.output) ? offered : [...offered, { id: read.output, label: '' }];
+            return grouped(choices, ({ id }) => id, ({ id, label }) => ({ id, label: labelOfSignal(id), description: label, later: later(id) }));
+          },
+          choose: id => {
+            const signal = mapped.signals[mark].get(id);
+            if (read?.output === id || !signal) return;
+            this.#set(mark, path, inherits && measureOf(inherits.field).output === id ? undefined : defaultMapping(property, signal, mapped.settings.changeColor));
+          },
+          set: next => { checkMapping(next, property.limit); this.#set(mark, path, next); },
+          remove: read ? () => this.#set(mark, path, inherits ? { kind: 'off' } : undefined) : null,
+        };
+      };
+      const labelled = !!fieldOfMapping(mapped.own[mark]?.[labelOf.path]);
+      return { id: mark, name, rows: propertiesOf(mark, mapped.settings.styles, labelled).map(row) };
+    });
+  });
+}

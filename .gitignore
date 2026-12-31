@@ -9,5 +9,3 @@ library/cases/*
 .env.local
 AGENTS.md
 CLAUDE.md
-/gconnect
-/gconnect.exe

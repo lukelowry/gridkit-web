@@ -3,7 +3,7 @@
   "name": "gridkit-web",
   "compatibility_date": "2026-10-20",
   "assets": {
-    "directory": "../../apps/web/dist/static",
+    "directory": "../../app/dist/static",
     "not_found_handling": "none"
   },
   "route": { "pattern": "app.gridkit.us", "custom_domain": true },

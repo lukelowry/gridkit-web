@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { version, buildId } from '../../apps/version.ts';
+import { version, buildId } from '../../app/version.ts';
 
 // Run once on the main build and again on the downloaded artifacts before promotion.
 export function manifest(directory: string, site: string, revision: string) {
@@ -11,8 +11,7 @@ export function manifest(directory: string, site: string, revision: string) {
   assert.match(revision, /^[0-9a-f]{40}$/);
   assert.ok(html.includes(`<meta name="gridkit-build" content="${buildId(revision)}"`), 'Wrong web build');
   const { solver } = JSON.parse(readFileSync(join(site, 'config.json'), 'utf8'));
-  assert.equal(solver.kind, 'wasm');
-  const engine = /^engines\/gridkit\/([0-9a-f]{64})\/DynamicSimulation\.mjs$/.exec(solver.address);
+  const engine = /^engines\/gridkit\/([0-9a-f]{64})\/DynamicSimulation\.mjs$/.exec(solver);
   assert.ok(engine, 'Missing GridKit image digest');
   return {
     version, revision,

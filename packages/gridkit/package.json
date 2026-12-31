@@ -1,0 +1,16 @@
+{
+  "name": "gridkit",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./engine": "./src/engine.ts",
+    "./test/*": "./test/*"
+  },
+  "dependencies": {
+    "formats": "workspace:*",
+    "solver": "workspace:*",
+    "zod": "catalog:"
+  }
+}

@@ -1,17 +1,16 @@
-import contract from '../formats.json' with { type: 'json' };
-
 /** The solver-file key that names each input. */
-export const inputs = contract.inputs;
+export const inputs = { case: 'system_model_file', state: 'state_file', partition: 'partition_file' } as const;
 export type InputKind = keyof typeof inputs;
+/** The solver-file keys that name, lay out or compare what a run records. A solver records its own. */
+export const outputs: ReadonlySet<string> = new Set(['output_file', 'output_format', 'output_delim', 'output_layout', 'reference_file']);
 type Kind = InputKind | 'solver';
 interface Named { readonly stem: string; readonly kind: Kind }
 
-/** Only compiled inputs and GridKit solver settings may be opened. */
-const filePattern = /^([A-Za-z0-9][^/\\\0]*)\.(case|state|partition|solver)\.(json|msgpack)$/;
+/** The files GridKit reads: inputs as JSON or MessagePack, and solver files as JSON. */
+const filePattern = /^([A-Za-z0-9][^/\\\0]*)\.(?:(case|state|partition)\.(?:json|msgpack)|(solver)\.json)$/;
 export function named(name: string): Named | null {
   const match = filePattern.exec(name);
-  if (!match || (match[2] === 'solver') !== (match[3] === 'json')) return null;
-  return { stem: match[1]!, kind: match[2] as Kind };
+  return match && { stem: match[1]!, kind: (match[2] ?? match[3]) as Kind };
 }
 
 export const caseStem = (filename: string) => named(filename)?.stem ?? filename;

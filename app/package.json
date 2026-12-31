@@ -1,0 +1,36 @@
+{
+  "name": "app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "build:static": "vite build --mode static --outDir dist/static --emptyOutDir && node build/static.ts",
+    "preview:static": "vite preview --outDir dist/static --base /preview/ --host 127.0.0.1 --port 4174 --strictPort --open",
+    "e2e": "vite build && playwright test"
+  },
+  "dependencies": {
+    "case": "workspace:*",
+    "formats": "workspace:*",
+    "gridkit": "workspace:*",
+    "latkit": "catalog:",
+    "library": "workspace:*",
+    "mapping": "workspace:*",
+    "monitor": "workspace:*",
+    "network": "workspace:*",
+    "preferences": "workspace:*",
+    "renderer": "workspace:*",
+    "run": "workspace:*",
+    "solver": "workspace:*",
+    "study": "workspace:*",
+    "svelte": "catalog:",
+    "table": "workspace:*",
+    "ui": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
+    "@playwright/test": "^1.58.2",
+    "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "vite": "^8.4.0"
+  }
+}

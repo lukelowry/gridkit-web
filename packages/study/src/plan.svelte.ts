@@ -1,0 +1,58 @@
+import { durationOf, intervalOf, monitorClasses, outputIds, type SolverFile, type WantedOutput } from 'formats';
+import { derivedOutputs, recordingFits, type Derived } from 'solver';
+import type { StudyEditor } from './editor.svelte.js';
+
+/** A signal the next run can record. */
+interface MonitorSignal {
+  readonly name: string;
+  readonly unit: string;
+  readonly description: string;
+  /** Whether it is recorded: of every element, of none, or of some. */
+  readonly checked: boolean | 'mixed';
+  /** Records it of every element, or of none; undefined while the solver file's own monitors cannot be read. */
+  readonly toggle: (() => void) | undefined;
+}
+interface MonitorGroup { readonly scope: string; readonly signals: readonly MonitorSignal[] }
+
+/** The bytes a recording takes: time and each signal of a row, in double precision. Events can add rows. Null where no one can say. */
+export function recordingBytes(file: SolverFile, columns: number) {
+  const duration = durationOf(file), interval = intervalOf(file);
+  if (!duration || !interval) return null;
+  const bytes = (1 + Math.ceil(duration / interval)) * (columns + 1) * Float64Array.BYTES_PER_ELEMENT;
+  return Number.isFinite(bytes) ? bytes : null;
+}
+
+/** What the next run records: what its solver file says, else the defaults beside what the network's mappings read. */
+export class MonitorPlan {
+  constructor(private readonly study: StudyEditor, private readonly mapped: () => readonly WantedOutput[]) {}
+
+  readonly #monitors = $derived.by(() => this.study.value.monitors);
+  /** What it records for the mappings. */
+  readonly wanted = $derived.by(() => this.#monitors === undefined ? this.mapped() : []);
+  readonly #classes = $derived.by(() => monitorClasses(this.study.opened.document, this.wanted, this.#monitors));
+  /** The solver file's `monitors`, given or not; undefined where they cannot be read. */
+  readonly selection = $derived(this.#classes.selection);
+
+  readonly issue = $derived.by(() => {
+    const { selection, columns } = this.#classes;
+    return !selection ? 'Invalid monitors. Reopen the case with a corrected solver file.'
+      : !columns ? 'Select at least one signal.'
+      : !recordingFits(columns) ? 'Output limit exceeded. Select fewer signals.' : '';
+  });
+  readonly bytes = $derived.by(() => this.issue ? null : recordingBytes(this.study.value, this.#classes.columns));
+
+  readonly groups = $derived.by((): readonly MonitorGroup[] => this.#classes.groups.flatMap(({ scope, variables }) => {
+    if (!variables.length) return [];
+    // A run records both frequencies with every bus angle.
+    const angle = scope === 'Bus' ? variables.find(({ name }) => name === outputIds.angle) : undefined;
+    const signal = (variable: typeof variables[number], derived?: Derived): MonitorSignal => ({
+      name: derived?.label ?? variable.name, unit: derived?.unit ?? variable.units, checked: variable.checked,
+      description: variable === angle ? `${variable.checked === true ? 'Remove' : 'Add'} Va and both frequencies` : variable.description,
+      toggle: variable.toggle && (() => this.study.update({ ...this.study.value, monitors: variable.toggle!() })),
+    });
+    return [
+      { scope, signals: variables.map(variable => signal(variable)) },
+      ...angle ? [{ scope: 'Derived', signals: derivedOutputs.map(output => signal(angle, output)) }] : [],
+    ];
+  }));
+}

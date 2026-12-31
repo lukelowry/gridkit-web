@@ -1,7 +1,7 @@
 import { catalog } from './catalog.ts';
-import { LibraryError, type Library } from './library.ts';
-import { basename, libraryFile } from './paths.ts';
+import { LibraryError, type Library, type Reading } from './library.ts';
 
+/** The library served at `base`. */
 export function createLibrary(base: URL): Library {
   const root = base.href.replace(/\/*$/, '/');
   async function get(path: string, signal?: AbortSignal) {
@@ -14,27 +14,16 @@ export function createLibrary(base: URL): Library {
     }
     return response;
   }
+  const read = async (path: string, { signal, progress }: Reading = {}) =>
+    new File(await chunksOf(await get(path, signal), progress), path.slice(path.lastIndexOf('/') + 1), { type: 'application/msgpack' });
   return {
     async list(signal) {
       const response = await get('index.json', signal);
-      try { return catalog(await response.json()); }
+      try { return catalog(await response.json(), read); }
       catch (error) {
         if (error instanceof SyntaxError) throw new LibraryError('protocol', 'Invalid library index.');
         throw error;
       }
-    },
-    async read(path, { signal, progress } = {}) {
-      if (!libraryFile(path)) throw new LibraryError('invalid', 'Invalid library path.');
-      const loaded = [0, 0];
-      const part = async (name: string, i: number) => {
-        const response = await get(name, signal);
-        return bytesOf(response, progress && (n => {
-          loaded[i] = n;
-          progress(loaded[0]! + loaded[1]!);
-        }));
-      };
-      const [index, data] = await Promise.all([part(path.replace(/\.msgpack$/, '.index.msgpack'), 0), part(path, 1)]);
-      return { name: basename(path), index, data };
     },
   };
 }
@@ -43,15 +32,13 @@ export function createLibrary(base: URL): Library {
  * What `response` holds, counted as it arrives where `progress` asks: the bytes as read, so a compressed answer counts true.
  * The chunks are read here, as quickly as the browser reads them itself; piped through a transform they take twice as long.
  */
-async function bytesOf(response: Response, progress?: (received: number) => void): Promise<Blob> {
-  const type = 'application/msgpack';
-  if (!response.body) return response.blob();
-  if (!progress) return new Response(response.body, { headers: { 'Content-Type': type } }).blob();
+async function chunksOf(response: Response, progress?: (received: number) => void): Promise<BlobPart[]> {
+  if (!response.body || !progress) return [await response.blob()];
   const reader = response.body.getReader(), chunks: Uint8Array<ArrayBuffer>[] = [];
   let received = 0;
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) return new Blob(chunks, { type });
+    if (done) return chunks;
     chunks.push(value);
     progress(received += value.byteLength);
   }

@@ -1,25 +1,27 @@
-// A case: its rows, their identities and native connections.
-export { collections, freezeJson } from './case.js';
-export type { Case, ElementRef, JsonObject } from './case.js';
-export { CaseDocument, identifierOf, type CaseFields } from './document.js';
-export type { ConnectedDevice, Connection, ElementRecord, Position, Space } from './document.js';
-export { branch, nominalVoltage, portsOf } from './connections.js';
-export type { NetworkModel, PortDefinition } from './connections.js';
-export { busDisplayLabel, busName, elementFields, equal, record, targetKey, targetOf } from './fields.js';
-export type { ElementTarget, FieldInfo } from './fields.js';
-export { caseReader } from './reader.js';
-export { monitorClasses, outputIds, recordableOutputs, type Channel, type Monitors, type WantedOutput } from './monitors.js';
+// A case: its elements, their fields and connections.
+export { indexCase, type Case, type FileIndex } from './case-file.js';
+export { CaseDocument } from './document.js';
+export { collections, identifierOf, portsOf, targetKey, targetOf } from './elements.js';
+export type { Connection, ElementRecord, ElementRef, ElementTarget, Space } from './elements.js';
+export type { FieldInfo } from './fields.js';
+export { branch, nominalVoltage, outputIds } from './network.js';
 export { Models, modelsSchema, type Model } from './models.js';
+export { caseIssues, type CaseIssue } from './readiness.js';
 
-// Compiled files: a case, and the states and partitions that belong to it.
-export { caseFields, indexFile, indexedDocument, type CaseIssue, type FileIndex } from './case-file.js';
-export { readState, stateFields, type State } from './state.js';
-export { readPartition, type Partition } from './partition.js';
-export { digest, nativePayload, portableFile, unpack, type CompiledFile } from './messagepack.js';
-export { caseStem, inputs, named, type InputKind } from './filenames.js';
+// The other input files, and how any is named and read.
+export { indexState, stateFields, type State } from './state.js';
+export { indexPartition, type Partition } from './partition.js';
+export { readInput, unpack, type Input } from './messagepack.js';
+export { inputs, named, type InputKind } from './filenames.js';
 
-// Solver files, and the study each describes.
-export { fileReferences, inputKind, inputOf, parseSolverFile, withInputs } from './solver-file.js';
+// Solver files: what they name, set, schedule and record.
+export { inputFiles, inputOf, parseSolverFile, placeFiles, withInputs, withoutOutputs } from './solver-file.js';
 export type { NamedFile, ReadInput, SolverFile, StudyFiles } from './solver-file.js';
-export { studyFormat } from './study/study.js';
-export type { EventEdit, StudyEvent, StudyIssue, StudyTargets } from './study/study.js';
+export { defaultStudy, durationOf, intervalOf, issueLabel, settingsIssues, solverFields } from './settings.js';
+export type { StudyIssue } from './settings.js';
+export { checkEvents, commandFor, editEvent, eventsError, eventsOf, eventTypes, withEvent } from './events.js';
+export type { EventEdit, StudyEvent } from './events.js';
+export { monitorClasses, monitoredOutputs, monitorsOf, recordableOutputs } from './monitors.js';
+export type { Monitors, WantedOutput } from './monitors.js';
+
+export { equal, freezeJson, record, type JsonObject } from './json.js';

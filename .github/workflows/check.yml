@@ -24,9 +24,6 @@ jobs:
         with: { node-version-file: .node-version, cache: pnpm }
       - &install
         run: pnpm install --frozen-lockfile
-      - &go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version-file: go.mod, cache: true }
       - run: pnpm check
       - run: pnpm test
       - name: Build and check the static site
@@ -37,8 +34,8 @@ jobs:
           out="$RUNNER_TEMP/release-web"
           mkdir "$out"
           pnpm exec wrangler versions upload -c deploy/cloudflare/web.json --dry-run
-          (cd apps/web/dist/static && zip -qr "$out/gridkit-web.zip" .)
-          node deploy/release/manifest.ts "$out" apps/web/dist/static "$GITHUB_SHA" > "$out/release.json"
+          (cd app/dist/static && zip -qr "$out/gridkit-web.zip" .)
+          node deploy/release/manifest.ts "$out" app/dist/static "$GITHUB_SHA" > "$out/release.json"
       - if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -48,29 +45,6 @@ jobs:
           compression-level: 0
           overwrite: true
 
-  go:
-    outputs:
-      targets: ${{ steps.packages.outputs.targets }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - *checkout
-      - *go
-      - run: go vet ./... && go test -race ./...
-      - id: packages
-        if: github.event_name == 'push'
-        # The container job already builds and exercises linux-amd64.
-        run: echo "targets=$(jq -c '. - ["linux-amd64"]' deploy/release/targets.json)" >> "$GITHUB_OUTPUT"
-
-  go-windows:
-    runs-on: windows-2025
-    timeout-minutes: 10
-    steps:
-      - *checkout
-      - *go
-      - run: go vet ./... && go test ./...
-        shell: bash
-
   containers:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -78,7 +52,6 @@ jobs:
       - *checkout
       - *pnpm
       - *node
-      - *go
       - *install
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
@@ -87,56 +60,18 @@ jobs:
           files: compose.yaml
           load: true
           set: |
-            gridkit.tags=gridkit-gridkit
             web.tags=gridkit-web
-            gridkit.cache-from=type=gha,scope=gridkit
-            gridkit.cache-to=type=gha,scope=gridkit,mode=max,ignore-error=true
             web.cache-from=type=gha,scope=web
             web.cache-to=type=gha,scope=web,mode=max,ignore-error=true
-      - name: Start Compose and package the Linux CLI
-        run: |
-          docker compose up --no-build -d --wait &
-          stack=$!
-          go run ./deploy/release linux-amd64
-          (cd deploy/release/dist/gconnect && sha256sum -c SHA256SUMS)
-          wait "$stack"
+      - run: docker compose up --no-build -d --wait
       - run: pnpm smoke
-      - if: github.event_name == 'push'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-linux-amd64
-          path: deploy/release/dist/gconnect/
-          if-no-files-found: error
-          compression-level: 0
-          overwrite: true
       - if: failure()
         run: docker compose logs
-
-  packages:
-    needs: go
-    if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy:
-      matrix:
-        target: ${{ fromJSON(needs.go.outputs.targets) }}
-    steps:
-      - *checkout
-      - *go
-      - run: go run ./deploy/release ${{ matrix.target }}
-      - run: cd deploy/release/dist/gconnect && sha256sum -c SHA256SUMS
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-${{ matrix.target }}
-          path: deploy/release/dist/gconnect/
-          if-no-files-found: error
-          compression-level: 0
-          overwrite: true
 
   # Keep the required branch check stable across PRs and main builds.
   check:
     if: always()
-    needs: [web, go, go-windows, containers, packages]
+    needs: [web, containers]
     runs-on: ubuntu-24.04
     steps:
       - run: test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = false

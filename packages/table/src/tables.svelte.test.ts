@@ -1,0 +1,126 @@
+import { Views, type OpenState, type RunValues } from 'case';
+import { openTestCase } from 'case/test/case.ts';
+import { targetKey } from 'formats';
+import { packedFile } from 'formats/test/files.ts';
+import { createPreferences } from 'preferences';
+import { flushSync } from 'svelte';
+import { expect, it, vi } from 'vitest';
+import { tableFields } from './fields.js';
+import { Tables } from './tables.svelte.js';
+
+const bus = { collection: 'buses', class: 'Bus' } as const, branch = { collection: 'devices', class: 'Branch' } as const;
+
+async function shown() {
+  const opened = await openTestCase(), views = new Views(opened), kept = new Map<string, string>();
+  const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } };
+  const preferences = createPreferences(tableFields, storage);
+  let state = $state.raw<OpenState | null>(null), values = $state.raw<RunValues | null>(null);
+  const tables = new Tables(opened, views, preferences, () => state, () => values);
+  tables.shown = true;
+  return { opened, views, tables, storage, preferences,
+    keys: () => tables.visible.map(({ key }) => key),
+    cells: async () => (await tables.source.window('', tables.sort, 0, 10)).rows.map(({ cells }) => cells),
+    async read(file: object) {
+      ({ value: state } = await opened.openState(packedFile('small.state.msgpack', { header: {}, ...file }), new AbortController().signal));
+    },
+    record(outputs: readonly string[], ...given: number[]) {
+      values = { target: bus, at: 1, outputs, rows: new Map([[opened.document.ids('buses')[0]!, 0]]), values: Float64Array.from(given) };
+    } };
+}
+
+it('shows what the case gives a class, by name where any has one, and every class by class and name', async () => {
+  const { views, tables, keys, cells } = await shown();
+  expect([tables.label, keys()]).toEqual(['Bus', ['name', 'params.kv']]);
+  expect(await cells()).toEqual([['North', '230'], ['South', '230']]);
+  views.tableClass = targetKey(branch);
+  expect(tables.visible.map(({ label, group, numeric, precision }) => [label, group, numeric, precision])).toEqual([
+    ['bus1', 'Connections', true, undefined], ['bus2', 'Connections', true, undefined], ['R', 'Parameters', true, 6], ['X', 'Parameters', true, 6]]);
+  expect(await cells()).toEqual([['1', '2', '0.01', '0.1']]);
+  views.tableClass = '';
+  expect([tables.label, keys(), tables.columns.map(({ key }) => key)]).toEqual(['All classes', ['class', 'name'], ['name']]);
+});
+
+it('offers every output of a class in State, and shows those a run recorded in its order', async () => {
+  const { views, tables, keys, cells, read, record } = await shown();
+  views.table = 'state';
+  expect(keys()).toEqual(['name']);
+  await read({ buses: { 1: { Vr: 1.02, Vi: -0.01 } } });
+  expect(keys()).toEqual(['name', 'state.Vr', 'state.Vi']);
+  expect(tables.columns.filter(({ visible }) => !visible).map(({ label, group }) => [label, group]))
+    .toEqual(expect.arrayContaining([['Vm', 'Monitor'], ['Bus frequency', 'Derived']]));
+  record(['Vm', 'busFrequency', 'Va'], 0.98, 60, -4);
+  expect(keys()).toEqual(['name', 'state.Vr', 'state.Vi', 'mon.Vm', 'mon.Va']);
+  tables.toggle('derived.busFrequency');
+  expect(tables.visible.map(({ key, menu }) => [key, !!menu]).slice(3)).toEqual([['mon.Vm', false], ['derived.busFrequency', true], ['mon.Va', false]]);
+  expect(await cells()).toEqual([['North', '1.02', '-0.01', '0.98', '60', '-4'], ['South', '', '', '', '', '']]);
+  // What was recorded is of buses alone.
+  views.tableClass = targetKey(branch);
+  expect(keys()).toEqual(['state.tap', 'state.phase', 'state.in_service']);
+});
+
+it('keeps the choices of each class: of Model in the browser, of State with the case', async () => {
+  const { views, tables, keys, storage, preferences, read } = await shown();
+  views.tableClass = targetKey(branch);
+  tables.move('params.X', 'ports.bus1', false);
+  tables.toggle('params.R');
+  expect(keys()).toEqual(['params.X', 'ports.bus1', 'ports.bus2']);
+  tables.sort = { column: 1, dir: 'desc' };
+  tables.widths = { 'params.X': 200 };
+  tables.move('params.X', 'missing', true);
+  const again = createPreferences(tableFields, storage).value.tables;
+  expect(again).toEqual(preferences.value.tables);
+  expect(again[targetKey(branch)]).toEqual({ order: ['params.X', 'ports.bus1', 'ports.bus2', 'params.R'], visible: { 'params.R': false },
+    widths: { 'params.X': 200 }, sort: { key: 'ports.bus1', dir: 'desc' } });
+  // A sort by a column that is hidden waits for it.
+  tables.toggle('ports.bus1');
+  expect(tables.sort).toBeNull();
+  tables.reset();
+  expect([keys(), tables.widths, tables.sort]).toEqual([['ports.bus1', 'ports.bus2', 'params.R', 'params.X'], {}, { column: 0, dir: 'desc' }]);
+  views.tableClass = targetKey(bus);
+  expect(tables.sort).toBeNull();
+  views.table = 'state';
+  await read({ buses: { 1: { Vr: 1.02 } } });
+  tables.toggle('state.Vr');
+  expect(keys()).toEqual(['name', 'state.Vi']);
+  views.table = 'model';
+  expect(keys()).toEqual(['name', 'params.kv']);
+  expect(preferences.value.tables).not.toHaveProperty([targetKey(bus)]);
+});
+
+it('reads rows again as what the run shows changes, and not for a column resized', async () => {
+  const { opened, views, tables, record } = await shown(), windows: string[][] = [];
+  const frame = vi.spyOn(opened, 'frame');
+  views.table = 'state';
+  record(['Vm'], 1);
+  tables.sort = { column: null, dir: 'asc' };
+  const located = vi.fn();
+  const stop = $effect.root(() => {
+    $effect(() => { void Promise.resolve(tables.source.window('', tables.sort, 0, 1)).then(({ rows }) => { windows.push([...rows[0]!.cells]); }); });
+    $effect(() => { void tables.source.locate!(opened.document.ids('buses')[1]!, '', tables.sort); located(); });
+  });
+  flushSync();
+  await vi.waitFor(() => expect(windows).toEqual([['North', '1']]));
+  record(['Vm'], 2);
+  flushSync();
+  await vi.waitFor(() => expect(windows).toEqual([['North', '1'], ['North', '2']]));
+  tables.widths = { name: 300 };
+  flushSync();
+  expect([frame.mock.calls.length, located.mock.calls.length]).toEqual([2, 1]);
+  stop();
+});
+
+it('asks a run for the rows on screen of State, and for the whole class to sort by what it recorded', async () => {
+  const { opened, views, tables, record } = await shown(), ids = opened.document.ids('buses');
+  tables.list(ids);
+  expect(tables.reads).toBeNull();
+  views.table = 'state';
+  expect(tables.reads).toEqual({ target: bus, ids });
+  const { reads } = tables;
+  tables.list([...ids]);
+  expect(tables.reads!.ids).toBe(reads!.ids);
+  record(['Vm'], 1);
+  tables.sort = { column: tables.visible.findIndex(({ key }) => key === 'mon.Vm'), dir: 'asc' };
+  expect(tables.reads).toEqual({ target: bus, ids: null });
+  tables.shown = false;
+  expect(tables.reads).toBeNull();
+});

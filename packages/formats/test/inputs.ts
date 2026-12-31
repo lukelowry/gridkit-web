@@ -1,8 +1,5 @@
-import { indexFile, indexedDocument, readPartition, readState, caseReader, type Models, type NetworkModel } from 'formats';
-import { caseIndex } from '../src/case-file.js';
-import { unpack } from '../src/messagepack.js';
-import type { Case } from '../src/case.js';
-import { compile, compiledFile } from './compile.js';
+import { CaseDocument, indexCase, indexPartition, indexState, type Case, type Models } from 'formats';
+import { packed } from './files.js';
 import fixture from './small.case.json';
 
 export function emptyCase(): Case {
@@ -15,18 +12,8 @@ export function emptyCase(): Case {
   };
 }
 
-export function testDocument(network: NetworkModel, source: Case, models?: Models) {
-  const file = Uint8Array.from(compile('case', source));
-  const [index, data] = unpack<[Uint8Array, Uint8Array<ArrayBuffer>]>(file);
-  return indexedDocument({ network, readRow: caseReader.readRow }, caseIndex(unpack(index), data), models);
-}
+export const testDocument = (source: unknown, models?: Models) => new CaseDocument(indexCase(packed(source)), models);
 
-export async function testState(values: unknown, owner: unknown = fixture) {
-  const index = await indexFile(compiledFile('test.case.msgpack', owner));
-  return (await readState(compiledFile('test.state.msgpack', values, owner), index)).value;
-}
+export const testState = (values: unknown, owner: unknown = fixture) => indexState(packed(values), testDocument(owner));
 
-export async function testPartition(values: unknown, owner: unknown = fixture) {
-  const index = await indexFile(compiledFile('test.case.msgpack', owner));
-  return (await readPartition(compiledFile('test.partition.msgpack', values, owner), index)).value;
-}
+export const testPartition = (values: unknown, owner: unknown = fixture) => indexPartition(packed(values), testDocument(owner));
