@@ -1,7 +1,6 @@
-import type { MappingRow } from 'mapping';
 import { Appearance, appearanceFields, createPreferences } from 'preferences';
 import { rendererFields } from 'renderer';
-import type { RunSession } from 'run';
+import type { Recordable, RunSession } from 'run';
 import type { RecordedFields } from 'solver';
 import { loadTestLatkit } from 'solver/test/latkit.ts';
 import { flushSync } from 'svelte';
@@ -10,19 +9,20 @@ import ieee39 from '../../../library/cases/IEEE39/IEEE39.case.json';
 import { testRuns } from '../test/run.js';
 import { Monitor } from './monitor.svelte.js';
 import { monitorFields, type MonitorSettings } from './options.js';
+import { usual } from './trace.js';
 
 beforeAll(loadTestLatkit);
 const bus: RecordedFields = [{ class: 'Bus', variables: ['Va', 'Vm'], ids: ['1', '2'] }];
 const closing: (() => void)[] = [];
 afterEach(() => { for (const close of closing.splice(0)) close(); });
 
-function monitored({ source = ieee39 as unknown, fields = bus, site = {} as MonitorSettings } = {}) {
+function monitored({ source = ieee39 as unknown, fields = bus, site = {} as MonitorSettings, keys = usual } = {}) {
   const runs = testRuns(source, fields), { simulation } = runs;
   const preferences = createPreferences({ ...monitorFields, ...rendererFields, ...appearanceFields }, { getItem: () => null, setItem() {} }, () => ({ plot: site }));
   const appearance = new Appearance(preferences, { media: () => ({ current: false }),
     colors: tokens => Object.fromEntries(Object.keys(tokens).map(role => [role, '#101010'])) as typeof tokens });
-  const monitor = new Monitor({ run: () => simulation.run ?? null, preferences, appearance, palettes: () => ({ sequential: 'viridis', diverging: 'balance' }),
-    planned: () => [{ scope: 'Bus', outputs: ['Vm'] }] });
+  const monitor = new Monitor({ run: () => simulation.run ?? null, preferences, appearance, document: () => runs.document,
+    palettes: () => ({ sequential: 'viridis', diverging: 'balance', dark: false, background: '#ffffff', contrast: 0 }) }, keys);
   closing.push(() => { monitor.close(); simulation.close(); });
   return { ...runs, monitor, preferences, named: (output: string) => monitor.quantities.find(quantity => quantity.output === output)! };
 }
@@ -160,7 +160,7 @@ it('keeps its trace by name from run to run', async () => {
   expect(monitor.pending).toBe(false);
   const next = await start();
   flushSync();
-  expect([monitor.run, monitor.plot, monitor.trace.y, monitor.pending]).toEqual([next.run, null, null, true]);
+  expect([monitor.run, monitor.plot, monitor.trace.y!.key, monitor.pending]).toEqual([next.run, null, old.y!.key, true]);
   next.record(0, 1);
   await settled(monitor);
   expect([monitor.plot!.y!.key, monitor.plot!.x!.key, monitor.plot!.color!.key]).toEqual([old.y!.key, old.x!.key, old.color!.key]);
@@ -179,43 +179,52 @@ it('opens again a recording that failed', async () => {
   expect(run.recording.error).toBe('');
 });
 
-it('offers its axis and colors as mappings, whose values stay the same while they would answer the same', async () => {
+it('takes a choice before the run that is to record it, and draws nothing in its place', async () => {
+  const { monitor, start } = monitored(), output = (name: string): Recordable => monitor.outputs.find(each => each.output === name && each.scope === 'Bus')!;
+  expect([monitor.trace.y, monitor.wanted]).toEqual([output('Vm'), []]);
+  // What a run records by itself is not waited for, nor is what derives of it.
+  expect(['Vm', 'Va', 'busFrequency', 'Vr'].map(name => monitor.later(output(name)))).toEqual([false, false, false, true]);
+  monitor.select({ x: output('busFrequency') });
+  monitor.select({ color: output('Vr') });
+  expect(monitor.wanted.map(({ output }) => output)).toEqual(['Vm', 'Vr', 'Va']);
+
+  // Its lines draw without the color this run did not record.
+  await start(0, 1);
+  await settled(monitor);
+  expect([monitor.plot!.color, monitor.later(output('Vr')), monitor.later(output('Vm'))]).toEqual([null, true, false]);
+  expect(monitor.trace.color).toBe(output('Vr'));
+  monitor.select({ y: output('Vr') });
+  flushSync();
+  expect([monitor.plot, monitor.pending, monitor.trace.y]).toEqual([null, false, output('Vr')]);
+  monitor.select({ y: output('Vm') });
+  await settled(monitor);
+  expect(monitor.plot!.y).toBe(output('Vm'));
+
+  // It opens again with the choices it is given.
+  const { monitor: next } = monitored({ keys: monitor.keys });
+  expect(next.trace).toMatchObject({ y: { output: 'Vm' }, x: { output: 'busFrequency' } });
+});
+
+it('edits its colors as a mapping, whose values stay the same while they would answer the same', async () => {
   const { monitor, named, start, preferences } = monitored(), life = new AbortController();
-  const rows = () => monitor.mappings.rows as [MappingRow, MappingRow], items = (row: MappingRow) => row.choices().flatMap(({ items }) => items);
-  // Before a run, what it is to record is named and cannot be chosen.
-  expect(rows().map(({ key, label, mapping, remove }) => [key, label, mapping!.kind, remove])).toEqual([['monitor/x', 'Monitor X', 'scale', null], ['monitor/color', 'Monitor color', 'series', null]]);
-  expect(rows()[0].choices()).toEqual([{ label: 'Plot', items: [{ id: 'time', label: 'Time' }] },
-    { label: 'Bus', items: [{ id: 'Bus/Vm', label: 'Vm', disabled: true, description: 'Available after recording this signal' }] }]);
+  expect([monitor.coloring.mapping.kind, monitor.coloring.row.reads]).toEqual(['series', []]);
   const { run } = await start(0, 1);
   await settled(monitor);
   await at(run, 1);
-  expect(rows()[1].choices().map(({ label, items }) => [label, items.map(({ label }) => label)])).toEqual([['Plot', ['Series', 'X', 'Y', 'Time']],
-    ['Monitor', ['Va', 'Vm']], ['Derived', ['Bus frequency (Hz)', 'Frequency deviation (Hz)']]]);
-  expect(items(rows()[0]).some(({ disabled }) => disabled)).toBe(false);
-
-  const { values } = rows()[1];
+  const { values } = monitor.coloring.row;
   expect(await values.extent({ field: 'time', magnitude: false, domain: 'all' }, life.signal)).toEqual([0, 10]);
-  rows()[1].choose('time');
-  expect([monitor.options.colorBy, rows()[1].mapping!.kind, rows()[1].unit]).toEqual(['time', 'colormap', 's']);
-  expect(rows()[1].values).toBe(values);
-  rows()[1].choose(named('Va').key);
-  expect([monitor.trace.color, rows()[1].reads]).toEqual([named('Va'), [{ output: named('Va').key, basis: 'value' }]]);
-  expect(rows()[1].values).not.toBe(values);
-  expect(await rows()[1].values.extent({ field: 'mon.Va', magnitude: false, domain: 'all' }, life.signal)).toEqual([1, 3]);
-  const mapping = rows()[1].mapping!;
-  if (mapping.kind !== 'colormap') throw new Error('A quantity colors by a colormap.');
+  monitor.configure({ colorBy: 'time' });
+  expect([monitor.coloring.mapping.kind, monitor.coloring.row.unit]).toEqual(['colormap', 's']);
+  expect(monitor.coloring.row.values).toBe(values);
+  monitor.select({ color: named('Va') });
+  expect(monitor.coloring.row).toMatchObject({ reads: [{ output: named('Va').key, basis: 'value' }] });
+  expect(monitor.coloring.row.values).not.toBe(values);
+  expect(await monitor.coloring.row.values.extent({ field: 'mon.Va', magnitude: false, domain: 'all' }, life.signal)).toEqual([1, 3]);
+  const { mapping } = monitor.coloring;
+  if (mapping.kind !== 'colormap') throw new Error('An output colors by a colormap.');
   const curve = { domain: 'fixed', interpolation: 'linear', anchors: [[0, 0], [4, 1]] } as const;
-  rows()[1].set({ ...mapping, palette: 'magma', curve });
-  expect(rows()[1].mapping).toMatchObject({ palette: 'magma', curve });
+  monitor.coloring.row.set({ ...mapping, palette: 'magma', curve });
+  expect(monitor.coloring.mapping).toMatchObject({ palette: 'magma', curve });
   expect(preferences.own.plot).toEqual({ colorBy: 'time', colors: { ['value:' + named('Va').key]: { colormap: 'magma', curve } } });
-  expect(() => rows()[1].set({ ...mapping, curve: { ...curve, anchors: [[0, 0], [4, 2]] } })).toThrow('between 0 and 1');
-  rows()[1].remove!();
-  expect([monitor.trace.color, monitor.options.colorBy, rows()[1].remove]).toEqual([null, 'series', null]);
-
-  rows()[0].choose(named('Va').key);
-  expect([monitor.trace.x, rows()[0].reads[0]!.output]).toEqual([named('Va'), named('Va').key]);
-  rows()[0].set({ kind: 'scale', field: 'mon.Va', magnitude: false, curve });
-  expect(monitor.limits('x')).toEqual([0, 4]);
-  rows()[0].remove!();
-  expect([monitor.trace.x, monitor.limits('x')]).toEqual([null, null]);
+  expect(() => monitor.coloring.row.set({ ...mapping, curve: { ...curve, anchors: [[0, 0], [4, 2]] } })).toThrow('between 0 and 1');
 });

@@ -91,7 +91,7 @@ it('draws a style under what the mark is mapped by', async () => {
 it('reads an output of a run once it is recorded, and what the case says until then', async () => {
   const { network } = await testNetwork(), color = (...outputs: string[]) => json(markOf(network.draw({ recorded: outputs.map(output => ({ table: 'Bus', output })) }), 'buses')!.color);
   expect(network.sampled).toEqual([{ collection: 'buses', field: 'Vm' }]);
-  expect(network.wanted).toEqual([{ collection: 'buses', output: 'Vm' }]);
+  expect(network.wanted).toEqual([]);
   expect(color('Vm')).toContain(json({ field: 'Vm', from: [recordingName, 'Bus'] }));
   expect(color('Va')).toBe(json(markOf(network.draw(still), 'buses')!.color));
   expect(color('Va')).toContain('params.kv');
@@ -149,20 +149,19 @@ it('keeps voltages, missing values and open branches readable on every ground', 
 });
 
 it('draws the map read under the case, its land filled over the ocean', async () => {
-  const geography = testMap('map.pmtiles'), maps = { map: { url: 'map.pmtiles', label: 'Map', attribution: 'Mapmaker', lines: ['coast'], land: 'land', water: 'lakes' } };
+  const geography = testMap('map.pmtiles'), maps = { map: { url: 'map.pmtiles', label: 'Map', lines: ['coast'], land: 'land', water: 'lakes' } };
   const { network, preferences } = await testNetwork({ maps, settings: { geography: 'map', networkOceanColor: '#103050' } }), theme = { focus: { dim: 1 } };
   const drawing = network.draw({ recorded: null, geography });
   expect(drawing.scene.marks!.slice(0, 3)).toEqual([{ areas: geography.fills.table('land:polygons'), pick: false, theme },
     { areas: geography.fills.table('lakes:polygons'), pick: false, theme, color: '#103050' }, { lines: geography.lines.table('coast:lines'), width: 1, pick: false, theme }]);
   expect(drawing.scene.marks![3]).toMatchObject({ edges: ['case', 'Branch'] });
   expect(drawing.scene.theme).toMatchObject({ earth: { ground: '#103050' }, area: { color: palettes.light.surface } });
-  expect(drawing.attribution).toBe('Mapmaker');
   preferences.set({ networkOcean: false });
   const lines = network.draw({ recorded: null, geography });
   expect(lines.scene.marks!.map(mark => Object.keys(mark)[0])).toEqual(['lines', 'name', 'name']);
   expect(lines.scene.theme).toMatchObject({ earth: { ground: palettes.light.surface } });
   // A map waits for its own archive, and a drawing on the plane has none.
-  expect(network.draw({ recorded: null, geography: testMap('other.pmtiles') })).not.toHaveProperty('attribution');
+  expect(network.draw({ recorded: null, geography: testMap('other.pmtiles') }).scene.marks).toHaveLength(2);
   preferences.set({ coordinates: 'plane' });
   expect(network.map).toBeUndefined();
   expect(network.draw({ recorded: null, geography }).scene.marks).toHaveLength(2);

@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./MappingsDock.svelte": "./src/MappingsDock.svelte",
+    "./MappingEditor.svelte": "./src/MappingEditor.svelte",
     "./MeasureChoices.svelte": "./src/MeasureChoices.svelte"
   },
   "dependencies": {

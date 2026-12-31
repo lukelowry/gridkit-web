@@ -16,9 +16,10 @@
       <span class={['count', { some: recorded }]}>{recorded} / {signals.length}</span>
     </summary>
     <div class="signals">
-      {#each signals as { name, unit, description, checked, toggle } (name)}
-        <button type="button" class="c-action" aria-pressed={checked} title={description} disabled={!toggle} onclick={toggle}>
-          <Icon name={checked === 'mixed' ? 'remove' : checked ? 'check' : 'add'} />
+      {#each signals as { name, unit, description, checked, mapped, toggle } (name)}
+        <button type="button" class={['c-action', { mapped }]} aria-pressed={checked} title={mapped ? description + '\nMapped' : description}
+          aria-disabled={mapped || undefined} disabled={!mapped && !toggle} onclick={toggle}>
+          <Icon name={mapped ? 'mapping' : checked === 'mixed' ? 'remove' : checked ? 'check' : 'add'} />
           <span class="c-action__label">{name}</span>
           {#if checked === 'mixed'}<small>Partial</small>{/if}
           {#if unit}<small class="c-action__detail">{unit}</small>{/if}
@@ -35,5 +36,7 @@
   summary :global(svg), .count { flex: none; }
   .scope { flex: 1; min-width: 0; }
   .signals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: var(--spacing-2xs); padding-block: var(--spacing-2xs) var(--spacing-sm); }
+  /* Recorded for as long as it is mapped: it shows as chosen, not as unavailable. */
+  .mapped { opacity: 1; }
   p { margin: var(--spacing-xs) 0; color: var(--color-error); }
 </style>

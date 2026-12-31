@@ -1,12 +1,13 @@
 import { defaultStudy, named, type SolverFile } from 'formats';
 import { pickedCases, type LibraryCase } from 'library';
+import type { TraceKeys } from 'monitor';
 import type { Mappings } from 'network';
 import { openSolverFile } from 'study';
 import { caseKept } from './kept.js';
 import type { CaseSource, Workspace } from './workspace.svelte.js';
 
-/** A case to open, the solver file it opens with, and its mappings where it had any. */
-export interface ChosenCase { readonly entry: LibraryCase; readonly study: SolverFile; readonly mappings?: Mappings }
+/** A case to open, the solver file it opens with, and its mappings and what it plots where it had any. */
+export interface ChosenCase { readonly entry: LibraryCase; readonly study: SolverFile; readonly mappings?: Mappings; readonly plot?: TraceKeys }
 
 /** The case `source` names, with the solver file given or kept, else a new one from its first state or the one chosen. */
 export async function chosenCase(source: CaseSource, find: Workspace['find']): Promise<ChosenCase> {

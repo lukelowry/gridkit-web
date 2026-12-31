@@ -35,7 +35,7 @@ export class CaseSession {
   ran = $state.raw<PreparedStudy>();
   readonly #stop: () => void;
 
-  constructor({ entry, study, mappings }: ChosenCase, { file, opened }: ReadCase, private readonly workspace: Workspace) {
+  constructor({ entry, study, mappings, plot }: ChosenCase, { file, opened }: ReadCase, private readonly workspace: Workspace) {
     const { appearance, notices, preferences, site, solver } = workspace;
     this.opened = opened;
     this.file = file;
@@ -46,9 +46,8 @@ export class CaseSession {
     const { inputs, simulation, views } = this, run = () => simulation.run;
     this.network = new Network({ opened, preferences, appearance, site: () => workspace.site, run,
       state: () => inputs.state.value, partition: () => inputs.partition.value }, mappings);
-    this.plan = new MonitorPlan(this.study, () => this.network.wanted);
-    this.monitor = new Monitor({ run, preferences, appearance, palettes: () => this.network.look,
-      planned: () => this.plan.groups.map(({ scope, signals }) => ({ scope, outputs: signals.filter(({ checked }) => checked).map(({ name }) => name) })) });
+    this.monitor = new Monitor({ run, preferences, appearance, palettes: () => this.network.look, document: () => opened.document }, plot);
+    this.plan = new MonitorPlan(this.study, () => [...this.network.wanted, ...this.monitor.wanted]);
     this.tables = new Tables(opened, views, preferences, () => inputs.state, run);
 
     this.#stop = $effect.root(() => {
@@ -127,7 +126,8 @@ export class CaseSession {
   /** What it opens again from, as it is now. */
   get kept(): Kept {
     const { source, state, partition } = this.inputs;
-    return { case: keepCase(source, this.file, { state: state.files, partition: partition.files }), study: this.study.value, mappings: this.network.mappings };
+    return { case: keepCase(source, this.file, { state: state.files, partition: partition.files }), study: this.study.value,
+      mappings: this.network.mappings, plot: this.monitor.keys };
   }
   /** Saves the case as it was read. */
   readonly download = () => this.workspace.download('Case', this.inputs.source.name, () => this.file);

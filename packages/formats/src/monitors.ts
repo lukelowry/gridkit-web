@@ -4,7 +4,7 @@ import { targetKey, type ElementTarget } from './elements.js';
 import { busMonitors, outputIds } from './network.js';
 import type { Models } from './models.js';
 
-/** An output of the elements `target` names that a view reads: a run records it beside what it always records. */
+/** An output of the elements `target` names that a mapping reads: a run records it of all of them, whatever else it records. */
 export interface WantedOutput extends ElementTarget { readonly output: string }
 
 export function recordableOutputs(target: ElementTarget, models: Models) {
@@ -37,37 +37,28 @@ export function monitoredOutputs(document: CaseDocument): ReadonlyMap<string, Re
   return targets;
 }
 
-/** Choose a common set per solver scope and write only per-ID exceptions. */
-function selectionOf(document: CaseDocument, wanted: readonly WantedOutput[], models: Models) {
+/** What a solver file calls the elements of `target`: every bus is a Bus, and a device its class. */
+const scopeOf = ({ collection, class: kind }: ElementTarget) => collection === 'buses' ? 'Bus' : kind!;
+
+/** What a run records where its solver file selects nothing. */
+function defaultMonitors(document: CaseDocument, models: Models) {
   const selection: Monitors = Object.create(null);
-  for (const collection of ['buses', 'devices'] as const) {
-    const bus = collection === 'buses', nativeIds = document.identifiers(collection);
-    const choices = new Map<string, { names: string[]; target: ElementTarget }[]>();
-    for (const target of document.targets) {
-      if (target.collection !== collection) continue;
-      const kind = target.class!;
-      const scope = bus ? 'Bus' : kind;
-      const available = recordableOutputs(target, models);
-      const names = new Set<string>(defaults(collection, available));
-      for (const item of wanted) if (item.collection === collection && (!item.class || item.class === kind))
-        names.add(item.output);
-      let groups = choices.get(scope);
-      if (!groups) choices.set(scope, groups = []);
-      const fields = available.map(field => field.name).sort();
-      groups.push({ names: fields.filter(name => names.has(name)), target });
-    }
-    for (const [scope, groups] of choices) {
-      const common = groups.reduce((a, b) => document.count(a.target) >= document.count(b.target) ? a : b);
-      const byId: Record<string, string[]> = Object.create(null);
-      if (common.names.length) byId['*'] = common.names;
-      for (const group of groups) {
-        if (group.names.length === common.names.length && group.names.every((name, i) => name === common.names[i])) continue;
-        for (const i of document.indices(group.target)) byId[String(nativeIds[i])] = group.names;
-      }
-      if (Object.keys(byId).length) selection[scope] = byId;
-    }
+  for (const target of document.targets) {
+    const names = target.collection === 'signals' ? [] : defaults(target.collection, recordableOutputs(target, models));
+    if (names.length) selection[scopeOf(target)] = { '*': names };
   }
   return selection;
+}
+
+/** The outputs `wanted` names that their elements can record, by scope. */
+function wantedByScope(document: CaseDocument, wanted: readonly WantedOutput[], models: Models): ReadonlyMap<string, ReadonlySet<string>> {
+  const scopes = new Map<string, Set<string>>();
+  for (const target of document.targets) for (const { output } of wanted.filter(item => item.collection === target.collection && (!item.class || item.class === target.class))) {
+    if (!recordableOutputs(target, models).some(({ name }) => name === output)) continue;
+    const scope = scopeOf(target);
+    (scopes.get(scope) ?? scopes.set(scope, new Set()).get(scope)!).add(output);
+  }
+  return scopes;
 }
 
 /** A class-wide change also applies to explicit IDs. Keep their overrides for every other variable. */
@@ -85,10 +76,11 @@ function toggle(selection: Monitors, scope: string, output: string, enable: bool
   return next;
 }
 
-/** Count the columns a run records. A wildcard covers the rows without overrides. */
+/** What a run records, by class: what its solver file selects or the defaults, and what is `wanted`, which stays. A wildcard covers the rows without overrides. */
 export function monitorClasses(document: CaseDocument, wanted: readonly WantedOutput[], selection: unknown, models = document.models) {
-  const current = selection === undefined ? selectionOf(document, wanted, models) : selectionSchema.safeParse(selection).data;
-  let columns = 0;
+  const chosen = selection === undefined ? defaultMonitors(document, models) : selectionSchema.safeParse(selection).data, always = wantedByScope(document, wanted, models);
+  let current = chosen, columns = 0;
+  for (const [scope, outputs] of always) for (const output of outputs) if (current) current = toggle(current, scope, output, true);
   /** A scope of the solver file, and the elements it names: buses of any class, or one class of devices. */
   const group = (scope: string, target: ElementTarget) => {
     const { collection } = target, fields = recordableOutputs(target, models);
@@ -114,8 +106,8 @@ export function monitorClasses(document: CaseDocument, wanted: readonly WantedOu
     return { scope, variables: fields.map(field => {
       const n = (counts.get(field.name) ?? 0) + (standard.includes(field.name) ? inherited : 0);
       columns += n;
-      const checked = n === 0 ? false : n < total ? 'mixed' as const : true;
-      return { ...field, checked, toggle: current && (() => toggle(current, scope, field.name, checked !== true)) };
+      const checked = n === 0 ? false : n < total ? 'mixed' as const : true, wanted = !!always.get(scope)?.has(field.name);
+      return { ...field, checked, wanted, toggle: wanted || !chosen ? undefined : () => toggle(chosen, scope, field.name, checked !== true) };
     }) };
   };
   const groups = document.count({ collection: 'buses' }) ? [group('Bus', { collection: 'buses' })] : [];
@@ -123,13 +115,13 @@ export function monitorClasses(document: CaseDocument, wanted: readonly WantedOu
   return { groups, selection: current, columns };
 }
 
-/** The solver file's `monitors`: its own, or the defaults beside what the views read. Refuses what a recording cannot hold. */
+/** The solver file's `monitors`: its own or the defaults, with what is `wanted`. Refuses what a recording cannot hold. */
 export function monitorsOf(document: CaseDocument, wanted: readonly WantedOutput[], monitors?: unknown, models = document.models): Monitors {
   const { selection, columns } = monitorClasses(document, wanted, monitors, models);
   if (!selection) throw new Error('Invalid monitors.');
   if (!columns) throw new Error('Select at least one signal.');
   for (const target of document.targets) {
-    const { collection } = target, scope = collection === 'buses' ? 'Bus' : target.class!;
+    const { collection } = target, scope = scopeOf(target);
     if (collection === 'signals' || !Object.hasOwn(selection, scope) || !document.hasDuplicateIdentifiers(collection)) continue;
     const byId = selection[scope]!, ids = document.ids(collection), nativeIds = document.identifiers(collection);
     for (const i of document.indices(target)) {

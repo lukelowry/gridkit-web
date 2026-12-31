@@ -115,12 +115,12 @@ it('reads an input of a library case that was not read before the reload from th
   expect(alone.session!.inputs.state.error).toBe('Library unavailable.');
 });
 
-it('opens a case another version of the page kept without the mappings it does not know, and says so of one it cannot read', async () => {
+it('opens a case another version of the page kept without the mappings and plot it does not know, and says so of one it cannot read', async () => {
   const { app } = testWorkspace();
   await app.openCase({ files: [smallCase()] });
   const kept: Kept = app.session!.kept, mappings = { buses: { radius: { kind: 'gone' } } };
-  const { app: next } = await reloaded(testHost({}, { ...kept, mappings }));
-  expect([next.session!.network.mappings, next.notices.list]).toEqual([{}, []]);
+  const { app: next } = await reloaded(testHost({}, { ...kept, mappings, plot: { y: 3 } }));
+  expect([next.session!.network.mappings, next.session!.monitor.keys, next.notices.list]).toEqual([{}, kept.plot, []]);
   const { app: other, opened } = await reloaded(testHost({}, { ...kept, case: null }));
   expect([opened, other.session, other.opening.busy]).toEqual([false, null, false]);
   expect(other.notices.list).toMatchObject([{ key: 'open', text: 'The last case could not be opened again.' }]);

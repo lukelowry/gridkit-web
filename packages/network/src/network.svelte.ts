@@ -1,11 +1,10 @@
 import {
-  grouped, measureOf, measureUnit, sampledName, signalAvailable, signalLabel, spreadOf, type OpenCase, type OpenState, type SampledField,
+  grouped, measureOf, measureUnit, monitorOf, sampledName, signalAvailable, signalLabel, spreadOf, type OpenCase, type OpenState, type SampledField,
 } from 'case';
-import { monitoredOutputs, outputIds, targetKey, type FieldInfo, type Partition, type WantedOutput } from 'formats';
+import { monitoredOutputs, targetKey, type FieldInfo, type Partition, type WantedOutput } from 'formats';
 import { checkMapping, defaultMapping, fieldOfMapping, type Mapping, type MappingGroup, type MappingRow, type SignalValues } from 'mapping';
 import type { Appearance } from 'preferences';
 import type { RunSession } from 'run';
-import { derivedOutput } from 'solver';
 import { draw, type Beside, type Drawing } from './drawing.js';
 import { onEarth, type NetworkPreferences } from './fields.js';
 import { geographyOptions, type MapStyle } from './geography.js';
@@ -63,11 +62,11 @@ export class Network {
     const field = sampledName(reading.field);
     return field === null ? [] : [{ ...target, field }];
   }));
-  /** What a run has to record for it. */
-  readonly wanted = $derived.by((): readonly WantedOutput[] => [...new Map(this.sampled.map(({ field, ...target }) => {
-    const { output } = measureOf(field), wanted = { ...target, output: derivedOutput(output) ? outputIds.angle : output };
-    return [targetKey(target) + wanted.output, wanted];
-  })).values()]);
+  /** What a run has to record for its own mappings. The voltage its buses are colored by otherwise is recorded unless the solver file leaves it out. */
+  readonly wanted = $derived.by((): readonly WantedOutput[] => markNames.flatMap(mark => [...new Set(Object.values(this.#own[mark] ?? {}).flatMap(mapping => {
+    const name = sampledName(fieldOfMapping(mapping) ?? '');
+    return name === null ? [] : [monitorOf(measureOf(name).output)];
+  }))].map(output => ({ ...marks[mark].target, output }))));
   /** Whether any of its own mappings reads the state. */
   readonly usesState = $derived.by(() => markNames.some(mark => Object.values(this.#own[mark] ?? {}).some(mapping => 'field' in mapping && stated(mapping))));
 
@@ -84,17 +83,18 @@ export class Network {
   }
 
   // The panel of its mappings.
-  readonly customized = $derived(Object.keys(this.#own).length > 0);
-  readonly reset = () => { this.#own = {}; };
   /** Drops the mappings that read the partition, as it is put away. */
   clearPartition() {
     for (const mark of markNames) for (const [path, mapping] of Object.entries(this.#own[mark] ?? {}))
       if (partitioned(fieldOfMapping(mapping) ?? '')) this.#set(mark, path, undefined);
   }
   #set(mark: Mark, path: string, mapping: Mapping | undefined) {
-    const { [mark]: own, ...rest } = this.#own, { [path]: _, ...others } = own ?? {};
-    const next = mapping ? { ...others, [path]: mapping } : others;
-    this.#own = Object.keys(next).length ? { ...rest, [mark]: next } : rest;
+    const { [path]: _, ...others } = this.#own[mark] ?? {}, next = mapping ? { ...others, [path]: mapping } : others;
+    if (Object.keys(next).length) this.#own = { ...this.#own, [mark]: next }; else this.#reset(mark);
+  }
+  #reset(mark: Mark) {
+    const { [mark]: _, ...others } = this.#own;
+    this.#own = others;
   }
 
   readonly #values = $derived.by((): Readonly<Record<Mark, SignalValues>> => {
@@ -151,7 +151,7 @@ export class Network {
         };
       };
       const labelled = !!fieldOfMapping(mapped.own[mark]?.[labelOf.path]);
-      return { id: mark, name, rows: propertiesOf(mark, mapped.settings.styles, labelled).map(row) };
+      return { id: mark, name, rows: propertiesOf(mark, mapped.settings.styles, labelled).map(row), reset: mapped.own[mark] ? () => this.#reset(mark) : null };
     });
   });
 }

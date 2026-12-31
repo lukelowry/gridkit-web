@@ -1,5 +1,6 @@
 <script lang="ts">
   import MappingsDock from 'mapping/MappingsDock.svelte';
+  import PlotMappings from 'monitor/PlotMappings.svelte';
   import type ResultsDock from 'monitor/ResultsDock.svelte';
   import { undocked, type Dock } from 'network';
   import ConfigDock from 'study/ConfigDock.svelte';
@@ -114,20 +115,22 @@
         {#if name === 'config'}
           <ConfigDock {study} {plan} {runner} active={showing('config')} {...panel} bind:collapsed />
         {:else if name === 'mappings'}
-          <MappingsDock groups={[monitor.mappings, ...network.groups]} look={network.look} reset={network.customized ? () => network.reset() : null}
-            active={showing('mappings')} {...panel} bind:collapsed />
+          <MappingsDock groups={network.groups} look={network.look} active={showing('mappings')} {...panel} bind:collapsed />
         {:else if name === 'model'}
           <ModelDock bind:this={model} {opened} {tables} {views} onopen={session.open} onmenu={menuIn('table')} {...panel} bind:collapsed />
         {:else if run}
           <Lazy load={() => import('monitor/ResultsDock.svelte')}>
             {#snippet children({ default: ResultsDock })}
-              <ResultsDock {monitor} runner={simulation.busy ? runner : undefined} origin={session.origin} downloads={runDownloads(session, workspace)} ondiscard={() => { close(); session.discard(); }}
+              <ResultsDock {monitor} onstop={simulation.busy ? stop : undefined} origin={session.origin} downloads={runDownloads(session, workspace)} ondiscard={() => { close(); session.discard(); }}
                 selected={views.selected} hovered={views.hovered} onhover={ref => views.hover('monitor', ref)} onselect={session.pick} onopen={session.open} onmenu={menuIn('monitor')}
                 {...panel} bind:collapsed bind:controls={resultControls} />
             {/snippet}
           </Lazy>
         {:else}
-          <DockPanel {label} {...panel} bind:collapsed><p class="empty">No results</p></DockPanel>
+          <DockPanel {label} {...panel} bind:collapsed>
+            <div class="c-toolbar"><PlotMappings {monitor} /></div>
+            <p class="empty">No results</p>
+          </DockPanel>
         {/if}
       </div>
     {/each}

@@ -9,21 +9,21 @@ interface MonitorSignal {
   readonly description: string;
   /** Whether it is recorded: of every element, of none, or of some. */
   readonly checked: boolean | 'mixed';
-  /** Records it of every element, or of none; undefined while the solver file's own monitors cannot be read. */
+  /** Whether a mapping reads it, which has it recorded. */
+  readonly mapped: boolean;
+  /** Records it of every element, or of none; undefined while it is mapped, or the solver file's own monitors cannot be read. */
   readonly toggle: (() => void) | undefined;
 }
 interface MonitorGroup { readonly scope: string; readonly signals: readonly MonitorSignal[] }
 
-/** What the next run records: what its solver file says, else the defaults beside what the network's mappings read. */
+/** What the next run records: what its solver file says or the defaults, and what is mapped. */
 export class MonitorPlan {
   constructor(private readonly study: StudyEditor, private readonly mapped: () => readonly WantedOutput[]) {}
 
   readonly #monitors = $derived.by(() => this.study.value.monitors);
   /** What it records for the mappings. */
-  readonly wanted = $derived.by(() => this.#monitors === undefined ? this.mapped() : []);
+  readonly wanted = $derived.by(() => this.mapped());
   readonly #classes = $derived.by(() => monitorClasses(this.study.opened.document, this.wanted, this.#monitors));
-  /** The solver file's `monitors`, given or not; undefined where they cannot be read. */
-  readonly selection = $derived(this.#classes.selection);
 
   readonly issue = $derived.by(() => {
     const { selection, columns } = this.#classes;
@@ -38,8 +38,8 @@ export class MonitorPlan {
     // A run records both frequencies with every bus angle.
     const angle = scope === 'Bus' ? variables.find(({ name }) => name === outputIds.angle) : undefined;
     const signal = (variable: typeof variables[number], derived?: Derived): MonitorSignal => ({
-      name: derived?.label ?? variable.name, unit: derived?.unit ?? variable.units, checked: variable.checked,
-      description: variable === angle ? `${variable.checked === true ? 'Remove' : 'Add'} Va and both frequencies` : variable.description,
+      name: derived?.label ?? variable.name, unit: derived?.unit ?? variable.units, checked: variable.checked, mapped: variable.wanted,
+      description: variable === angle && !variable.wanted ? `${variable.checked === true ? 'Remove' : 'Add'} Va and both frequencies` : variable.description,
       toggle: variable.toggle && (() => this.study.update({ ...this.study.value, monitors: variable.toggle!() })),
     });
     return [

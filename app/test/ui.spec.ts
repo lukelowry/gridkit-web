@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import fixture from 'formats/test/small.case.json' with { type: 'json' };
 import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
-import { addCurvePoint, smoothCurve, closeDialog, closeDock, openCurve, caseCommand, dockCommand, dockOptions, inputMenu, json, mappingMenu, mappingPicker, mappingRow, openDock, openFiles, closeMappings, editMapping, reload, showSection, showTable } from './app.js';
+import { addCurvePoint, smoothCurve, closeDialog, closeDock, openCurve, caseCommand, dockCommand, inputMenu, json, mappingMenu, mappingPicker, mappingRow, openDock, openFiles, closeMappings, editMapping, reload, showSection, showTable } from './app.js';
 
 async function openCase(page: Page, value: { readonly header: { readonly case_name: string }; readonly [key: string]: unknown } = fixture) {
   await openFiles(page, json('example.case.msgpack', value));
@@ -247,6 +247,18 @@ function busSpan(network: Locator) {
 }
 
 const mapAsset = '**/assets/natural-earth-50m-*.pmtiles';
+/** The case in the open Atlantic, where all the map draws under it is water. */
+const offshore = { ...fixture, buses: fixture.buses.map(bus => ({ ...bus, extension: { ...bus.extension, longitude: bus.extension.longitude + 40 } })) };
+/** Whether `network` draws a case offshore over water, as it does once its map is there. */
+const overWater = (network: Locator) => network.evaluate((canvas: HTMLCanvasElement) => {
+  const context = document.createElement('canvas').getContext('2d')!;
+  context.fillStyle = getComputedStyle(canvas).getPropertyValue('--color-graph-water');
+  context.fillRect(0, 0, 1, 1);
+  const water = context.getImageData(0, 0, 1, 1).data, { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+  let covered = 0;
+  for (let i = 0; i < data.length; i += 4) if ([0, 1, 2].every(channel => Math.abs(data[i + channel]! - water[channel]!) <= 2)) covered++;
+  return covered > data.length / 8;
+});
 
 test('moving a dense network keeps the ocean visible without flashing an alert', async ({ page, isMobile }) => {
   // Place the network in the Atlantic so the water behind the buses is unambiguous.
@@ -261,7 +273,10 @@ test('moving a dense network keeps the ocean visible without flashing an alert',
   await openCase(page, { ...fixture, buses, devices: [] });
   await closeDock(page);
   const network = page.getByLabel('Network view');
-  await expect(page.getByText('Made with Natural Earth')).toBeVisible();
+  await expect.poll(() => network.evaluate((canvas: HTMLCanvasElement) => {
+    const [red, green, blue] = canvas.getContext('2d')!.getImageData(canvas.width / 2, 4, 1, 1).data;
+    return red! < 10 && green! > 245 && blue! > 245;
+  })).toBe(true);
   await expect(network).toHaveAttribute('data-ready', 'true');
   await network.hover();
 
@@ -309,16 +324,17 @@ test('a slow map does not delay the network or its export preview', async ({ pag
   await page.goto('./');
   const network = page.getByLabel('Network view');
   try {
-    await openCase(page);
+    await openCase(page, offshore);
     await closeDock(page);
     expect((await requested).headers().range).toBeUndefined();
     await expect(network).toHaveAttribute('data-ready', 'true');
     expect(await busSpan(network)).toBeGreaterThan(0.4);
+    expect(await overWater(network)).toBe(false);
     await caseCommand(page, 'Export');
     await expect(page.getByRole('img', { name: 'The picture as it will be saved' })).toBeVisible();
     await page.keyboard.press('Escape');
   } finally { release(); }
-  await expect(page.getByText('Made with Natural Earth')).toBeVisible();
+  await expect.poll(() => overWater(network)).toBe(true);
   await expect(network).toHaveAttribute('data-ready', 'true');
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
@@ -327,33 +343,43 @@ test('a missing map stays silent and the next case opened can recover', async ({
   const skipped = page.waitForEvent('console', message => message.type() === 'debug' && message.text().includes('Map background skipped'));
   await page.route(mapAsset, route => route.fulfill({ status: 404 }));
   await page.goto('./');
-  await openCase(page);
+  const network = page.getByLabel('Network view');
+  await openCase(page, offshore);
   await closeDock(page);
   await skipped;
-  await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
+  await expect(network).toHaveAttribute('data-ready', 'true');
   await page.getByRole('button', { name: /^Case menu, / }).click();
   await expect(page.getByRole('menuitem', { name: 'Export', exact: true })).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(page.getByText('Made with Natural Earth')).toHaveCount(0);
+  expect(await overWater(network)).toBe(false);
   await caseCommand(page, 'Close case');
   await page.unroute(mapAsset);
-  await openCase(page);
-  await expect(page.getByText('Made with Natural Earth')).toBeVisible();
+  await openCase(page, offshore);
+  await closeDock(page);
+  await expect.poll(() => overWater(network)).toBe(true);
 });
 
 test('a renderer can add an HTTPS map without changing the library', async ({ page }) => {
   const url = 'https://tiles.example.org/region.pmtiles';
-  const geography = { region: { url, label: 'Region', attribution: 'Region map', lines: ['rivers'] } };
+  const geography = { region: { url, label: 'Region', lines: ['rivers'] } };
   await page.route('**/config.json', route => route.fulfill({ json: {
     ...config, library: null, renderer: { geography, preferences: { geography: 'region' } },
   } }));
   const body = await readFile(new URL('../../packages/network/src/natural-earth-50m.pmtiles', import.meta.url));
-  await page.route(url, route => route.fulfill({ body, headers: { 'Access-Control-Allow-Origin': '*' } }));
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(url, async route => { await held; await route.fulfill({ body, headers: { 'Access-Control-Allow-Origin': '*' } }); });
   await page.goto('./');
+  const network = page.getByLabel('Network view'), picture = () => network.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
   await openCase(page);
   await closeDock(page);
-  await expect(page.getByText('Region map')).toBeVisible();
+  await expect(network).toHaveAttribute('data-ready', 'true');
+  let still = '';
+  await expect.poll(async () => { const last = still; still = await picture(); return still === last; }).toBe(true);
+  release();
+  // The case lies on the Mississippi.
+  await expect.poll(async () => await picture() !== still).toBe(true);
   await caseCommand(page, 'Settings');
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await showSection(dialog, 'Network');
@@ -376,9 +402,9 @@ test('one map archive serves multiple cases without a library', async ({ page })
   await expect(page.getByLabel('Network view')).toHaveAttribute('aria-busy', 'false');
   for (const name of ['First', 'Second']) {
     await caseCommand(page, 'Close case');
-    await openCase(page, { ...fixture, header: { ...fixture.header, case_name: name } });
+    await openCase(page, { ...offshore, header: { ...fixture.header, case_name: name } });
     await closeDock(page);
-    await expect(page.getByText('Made with Natural Earth')).toBeVisible();
+    await expect.poll(() => overWater(page.getByLabel('Network view'))).toBe(true);
     await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
     expect(requests).toBe(1);
   }
@@ -388,7 +414,7 @@ test('renderer selection and table selection', async ({ page }) => {
   const failures: string[] = [];
   page.on('pageerror', error => failures.push(error.message));
   await page.goto('./');
-  await openCase(page);
+  await openCase(page, offshore);
   await closeDock(page);
   await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
   // A pixel-clamped unit radius must not inflate the first geographic fit to several degrees.
@@ -415,15 +441,19 @@ test('renderer selection and table selection', async ({ page }) => {
   await geography.selectOption('none');
   await expect(ocean).toBeDisabled();
   await close();
-  await expect(page.getByText('Made with Natural Earth')).toHaveCount(0);
+  const water = () => overWater(page.getByLabel('Network view'));
+  await expect.poll(water).toBe(false);
   await edit();
   await expect(projection).toHaveValue('globe');
   await dialog.getByRole('button', { name: 'Reset Network Layers Projection', exact: true }).click();
   await expect(projection).toHaveValue('flat');
   await geography.selectOption('countries');
+  await close();
+  await expect.poll(water).toBe(true);
+  await edit();
   await ocean.uncheck();
   await close();
-  await expect(page.getByText('Made with Natural Earth')).toBeVisible();
+  await expect.poll(water).toBe(false);
   // What is mapped has a row beside what it reads. Every other property a signal maps to on the mark can be added.
   await expect(await mappingRow(page, 'Bus', 'Color')).toHaveText(/Color\s*kv/);
   const buses = await mappingPicker(page, 'Bus');
@@ -649,7 +679,10 @@ test('a phone-width layout keeps every control in view without sideways scrollin
   const view = (await page.getByRole('main').boundingBox())!;
   expect([view.x, view.width, view.y + view.height]).toEqual([0, 390, 844]);
   await expect(page.locator('.app-header').getByRole('button', { name: 'Download case', exact: true })).toHaveCount(0);
-  await expect(page.locator('.app-header').getByRole('button', { name: 'Dock', exact: true })).toBeInViewport({ ratio: 1 });
+  const dockButton = page.locator('.app-header').getByRole('button', { name: 'Dock', exact: true }), source = page.locator('.app-header').getByRole('link', { name: 'GitHub', exact: true });
+  for (const control of [dockButton, source]) await expect(control).toBeInViewport({ ratio: 1 });
+  await expect(source).toHaveAttribute('href', 'https://github.com/lukelowry/gridkit-web');
+  expect((await source.boundingBox())!.x).toBeLessThan((await dockButton.boundingBox())!.x);
   await showCaseInfo(page);
   await expect(page.getByRole('button', { name: 'Download case', exact: true })).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Discard case', exact: true })).toHaveCount(0);
@@ -963,11 +996,7 @@ test('mappings expand inline and each dock section offers its own properties', a
   const busAdd = buses.getByRole('button', { name: 'Add new mapping, Bus' });
   const branchAdd = branches.getByRole('button', { name: 'Add new mapping, Branch' });
   await expect(page.getByRole('tab', { name: 'Mappings' })).toBeFocused();
-  await expect(dock.getByRole('heading', { name: /^(Bus|Branch|Monitor)$/ })).toHaveText(['Monitor', 'Bus', 'Branch']);
-  const monitor = dock.getByRole('group', { name: 'Monitor', exact: true });
-  // Monitor's properties always read something: there is nothing to add or, before a signal is chosen, to remove.
-  await expect(monitor.locator('summary .c-action__label')).toHaveText(['X', 'Color']);
-  await expect(monitor.getByRole('button', { name: /mapping, / })).toHaveCount(0);
+  await expect(dock.getByRole('heading')).toHaveText(['Bus', 'Branch']);
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expect(dock).toHaveCount(0);
@@ -978,12 +1007,9 @@ test('mappings expand inline and each dock section offers its own properties', a
   await expect(branchPicker.getByRole('button', { name: /^Radius/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(branchAdd).toBeFocused();
-  // Mappings offers its reset once the case's mappings have left what the case opens with.
-  const customized = async (yes: boolean) => {
-    const reset = (await dockOptions(page, 'Mappings')).getByRole('menuitem', { name: 'Reset case mappings', exact: true });
-    await (yes ? expect(reset).toBeEnabled() : expect(reset).toBeDisabled());
-    await page.keyboard.press('Escape');
-  };
+  // A mark offers its reset once its mappings have left what the case opens with.
+  const reset = buses.getByRole('button', { name: 'Reset Bus mappings', exact: true });
+  const customized = (yes: boolean) => expect(reset).toHaveCount(yes ? 1 : 0);
   await customized(false);
   const list = await mappingPicker(page, 'Bus');
   await expect(list.getByRole('button', { name: /^Width/ })).toHaveCount(0);
@@ -1073,7 +1099,8 @@ test('mappings expand inline and each dock section offers its own properties', a
   await openCase(page);
   const fresh = await mappingMenu(page, 'Bus', 'Radius');
   await expect(fresh.getByRole('menuitemradio', { name: 'number', exact: true })).toHaveAttribute('aria-checked', 'false');
-  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   await customized(false);
   const color = await mappingMenu(page, 'Bus', 'Color');
   await expect(color.getByRole('group', { name: 'Parameters', exact: true }).getByRole('menuitemradio', { name: 'kv', exact: true })).toHaveAttribute('aria-checked', 'true');
@@ -1096,7 +1123,9 @@ test('mappings expand inline and each dock section offers its own properties', a
   await (await mappingMenu(page, 'Bus', 'Label')).getByRole('menuitemradio', { name: 'number', exact: true }).click();
   await expect(source).toHaveText('number');
   await expect(label.getByRole('group')).toHaveCount(1);
-  await dockCommand(page, 'Mappings', 'Reset case mappings');
+  await expect(branches.getByRole('button', { name: /^Reset/ })).toHaveCount(0);
+  await reset.click();
+  await expect(busAdd).toBeFocused();
   expect(await saved()).not.toHaveProperty('mappings');
   await customized(false);
 });

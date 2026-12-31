@@ -5,11 +5,8 @@
   import type { Look } from './palettes.js';
   import type { MappingGroup } from './rows.js';
 
-  let { groups, look, reset, active, side, collapsed = $bindable(false), ...dock }: {
-    groups: readonly MappingGroup[]; look: Look;
-    /** Puts back what the case's elements are mapped by on their own; null while they are. */
-    reset: (() => void) | null;
-    active: boolean; collapsed?: boolean;
+  let { groups, look, active, side, collapsed = $bindable(false), ...dock }: {
+    groups: readonly MappingGroup[]; look: Look; active: boolean; collapsed?: boolean;
   } & Pick<ComponentProps<typeof DockPanel>, 'side' | 'movable' | 'mark' | 'onmove' | 'onclose'> = $props();
   // Keep the open mapping in view when the dock moves below the workspace.
   let expanded = $state<HTMLDetailsElement>();
@@ -18,8 +15,7 @@
   });
 </script>
 
-<DockPanel {...dock} label="Mappings" {side} bind:collapsed
-  options={[[{ label: 'Reset case mappings', icon: 'undo', disabled: !reset, run: () => reset?.() }]]}>
+<DockPanel {...dock} label="Mappings" {side} bind:collapsed>
   <div class="list" ontogglecapture={({ target }) => {
     if (target instanceof HTMLDetailsElement && target.open) expanded = target;
   }}>

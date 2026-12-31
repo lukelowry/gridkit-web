@@ -157,7 +157,6 @@
   <span class="sr-only" id={inspectionId}>{inspection} {categories}</span>
   <canvas bind:this={canvas} class:revealed={host.presented} aria-busy={!fault && !ready} aria-label="Network view"
     aria-describedby={inspectionId} data-ready={host.drawn} tabindex="0" onblur={() => notices.step('')}></canvas>
-  {#if drawing.attribution}<small class="attribution">{drawing.attribution}</small>{/if}
   <LoadingBar busy={!fault && !empty && !ready} label="Loading network" />
   {#if empty}
     <div class="view-message empty-message"><p>No network elements</p></div>
@@ -171,7 +170,5 @@
   canvas.revealed { opacity: 1; }
   :global(:root[data-motion="full"]) canvas { transition: opacity 240ms ease-out; }
   canvas:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
-  .attribution { position: absolute; bottom: var(--spacing-xs); right: var(--spacing-xs); max-width: 65%; overflow-wrap: anywhere;
-    background: var(--color-bg); padding: 2px 5px; font: var(--type-caption); pointer-events: none; }
   .empty-message { pointer-events: none; }
 </style>

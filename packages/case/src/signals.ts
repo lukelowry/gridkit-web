@@ -19,6 +19,8 @@ export function signalSource(id: string) {
 }
 /** The signal that reads `output` of a run. */
 export const sampledField = (output: string) => (derivedOutput(output) ? 'derived.' : 'mon.') + output;
+/** The monitor that records `output`: both frequencies are derived of a bus's angle. */
+export const monitorOf = (output: string) => derivedOutput(output) ? outputIds.angle : output;
 /** The output, and any measure of it, that a signal reads of a run; null for one that reads the case. */
 export function sampledName(id: string) {
   const source = signalSource(id);

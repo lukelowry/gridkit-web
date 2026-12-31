@@ -96,7 +96,7 @@ export async function mappingRow(page: Page, mark: string, property: string) {
 export async function mappingMenu(page: Page, mark: string, property: string) {
   if (await (await mappingRow(page, mark, property)).count()) await (await editMapping(page, mark, property)).getByRole('button', { name: /^Signal: / }).click();
   else await (await mappingPicker(page, mark)).getByRole('button', { name: property, exact: true }).click();
-  const menu = page.getByRole('menu', { name: `${mark} ${(property === 'X' ? property : property.toLowerCase())}`, exact: true });
+  const menu = page.getByRole('menu', { name: `${mark} ${property.toLowerCase()}`, exact: true });
   await expect(menu).toBeVisible();
   return menu;
 }
@@ -112,10 +112,35 @@ export async function showTable(page: Page, name: 'Parameters' | 'State') {
 export async function editMapping(page: Page, mark: string, property: string) {
   const dock = await openDock(page, 'Mappings');
   const group = dock.getByRole('group', { name: mark, exact: true });
-  const editor = group.getByRole('region', { name: mark + ' ' + (property === 'X' ? property : property.toLowerCase()), exact: true });
+  const editor = group.getByRole('region', { name: mark + ' ' + property.toLowerCase(), exact: true });
   if (!await editor.isVisible()) await (await mappingRow(page, mark, property)).click();
   await expect(editor).toBeVisible();
   return editor;
+}
+
+/** Opens what the plot can draw along an axis or by color. */
+export async function plotMenu(page: Page, property: 'Y' | 'X' | 'Color') {
+  const dock = await openDock(page, 'Results');
+  await dock.getByRole('button', { name: new RegExp(`^Plot ${property}: `) }).click();
+  const menu = dock.getByRole('menu', { name: 'Plot ' + property, exact: true });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** Has the plot draw `signal` of a class, or what it offers without one. */
+export async function plotSignal(page: Page, property: 'Y' | 'X' | 'Color', signal: string, scope?: string) {
+  const menu = await plotMenu(page, property);
+  if (scope) await menu.getByRole('menuitem', { name: scope, exact: true }).click();
+  await menu.getByRole('menuitemradio', { name: new RegExp('^' + signal + '\\b') }).click();
+}
+
+/** Opens how the plot scales an axis or its colors. */
+export async function plotScale(page: Page, property: 'Y' | 'X' | 'Color') {
+  const menu = await plotMenu(page, property);
+  await menu.getByRole('menuitem', { name: 'Scale', exact: true }).press('ArrowRight');
+  const scale = page.getByRole('dialog', { name: 'Scale', exact: true });
+  await expect(scale).toBeVisible();
+  return scale;
 }
 
 export async function openCurve(editor: Locator) {

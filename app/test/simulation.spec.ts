@@ -2,7 +2,7 @@ import { test, expect, type Page, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import fixture from '../../library/cases/IEEE39/IEEE39.case.json' with { type: 'json' };
 import { small, completedRun, engineFile, runningRun, runs } from './fixtures/completed-run.js';
-import { addCurvePoint, smoothCurve, closeDialog, openCurve, caseCommand, dockCommand, inputMenu, json, mappingMenu, mappingRow, openFiles, closeMappings, editMapping, openDock, showSection, showTable, runCase } from './app.js';
+import { addCurvePoint, smoothCurve, closeDialog, openCurve, caseCommand, dockCommand, inputMenu, json, mappingMenu, mappingRow, openFiles, closeMappings, editMapping, openDock, plotMenu, plotSignal, reload, showSection, showTable, runCase } from './app.js';
 
 async function openCase(page: Page, value: unknown = fixture) {
   await page.goto('/');
@@ -115,7 +115,7 @@ test('Export draws the network, with the plot of a run beside it, and leaves the
   }
 });
 
-test('Config edits the next recording while the plot lists only the current run', async ({ page }) => {
+test('Config and the plot choose what the next run records', async ({ page }) => {
   const run = await completedRun(page);
   await openCase(page, small);
   const start = page.getByRole('button', { name: 'Run simulation', exact: true });
@@ -123,8 +123,8 @@ test('Config edits the next recording while the plot lists only the current run'
   const summary = (name: string) => panel.locator('summary').filter({ has: page.getByText(name, { exact: true }) });
   const bus = summary('Bus'), branch = summary('Branch'), derived = summary('Derived');
   const toggle = (name: string) => panel.getByRole('button', { name: new RegExp('^' + name + '\\b') });
-  const picker = page.getByRole('button', { name: /^Plot signal/ });
-  const plot = page.getByRole('menu', { name: 'Plot signal', exact: true });
+  const picker = page.getByRole('button', { name: /^Plot Y: / });
+  const plot = page.getByRole('menu', { name: 'Plot Y', exact: true });
   const show = (name: string) => plot.getByRole('menuitemradio', { name: new RegExp('^' + name + '\\b') });
 
   await expect(panel.getByRole('checkbox')).toHaveCount(0);
@@ -149,7 +149,7 @@ test('Config edits the next recording while the plot lists only the current run'
   await expect(start).toBeEnabled();
   await toggle('Vm').click();
   await runCase(page);
-  await expect(picker).toHaveText('Vm');
+  await expect(picker).toHaveAccessibleName('Plot Y: Vm');
 
   await openDock(page, 'Config');
   await toggle('Va').click();
@@ -163,34 +163,66 @@ test('Config edits the next recording while the plot lists only the current run'
   await expect(toggle('Vr')).toHaveCount(0);
   await expect(bus).toHaveText('Bus 2 / 4');
 
+  // What the run did not record waits for the next, and nothing draws in its place.
   await openDock(page, 'Results');
   await picker.click();
-  await expect(plot.getByRole('menuitem', { name: 'Branch' })).toHaveCount(0);
   await plot.getByRole('menuitem', { name: 'Bus', exact: true }).click();
   await expect(show('Vm')).toBeChecked();
-  await expect(show('Vr')).toHaveCount(0);
-  await expect(plot.getByRole('menuitemcheckbox')).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await plot.getByRole('menuitem', { name: 'Derived' }).click();
-  await show('Bus frequency').click();
-  await expect(picker).toHaveText('Bus frequency (Hz)');
+  await expect(show('Vr')).toHaveAttribute('title', /Vr on next run$/);
+  await show('Vr').click();
+  await expect(picker).toHaveAccessibleName('Plot Y: Vr on next run');
+  const canvas = page.getByRole('region', { name: 'Results', exact: true }).locator('.results-body');
+  await expect(canvas.getByText('Vr on next run', { exact: true })).toBeVisible();
+  await plotSignal(page, 'Y', 'Bus frequency', 'Derived');
+  await expect(picker).toHaveAccessibleName('Plot Y: Bus frequency (Hz)');
+  await expect(canvas.getByText(/on next run/)).toHaveCount(0);
   expect(run.submitted()).toBe(1);
-  const selection = { Bus: { '*': ['Vm', 'Vr'] }, Branch: { '*': ['p1'] } };
+
+  // Va is recorded for as long as the frequency is plotted, though Config left it out.
+  await openDock(page, 'Config');
+  await bus.click();
+  await expect(toggle('Va')).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle('Va')).toHaveAttribute('title', /Mapped$/);
+  await expect(toggle('Va')).toBeDisabled();
+  const selection = { Bus: { '*': ['Va', 'Vm', 'Vr'] }, Branch: { '*': ['p1'] } };
 
   await runCase(page);
   await expect.poll(run.submitted).toBe(2);
   expect(run.taken[1]!.monitors).toEqual(selection);
-  await expect(picker).toHaveAccessibleName('Plot signal: Vm');
-  await picker.click();
-  await expect(plot.getByRole('menuitem', { name: 'Derived' })).toHaveCount(0);
-  await plot.getByRole('menuitem', { name: 'Bus', exact: true }).click();
-  await expect(show('Va')).toHaveCount(0);
-  await expect(show('Vr')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await plot.getByRole('menuitem', { name: 'Branch' }).click();
-  await show('p1').click();
-  await expect(picker).toHaveAccessibleName(/p1/);
+  await expect(picker).toHaveAccessibleName('Plot Y: Bus frequency (Hz)');
+  await plotSignal(page, 'Y', 'p1', 'Branch');
+  await expect(picker).toHaveAccessibleName('Plot Y: p1');
   await expect(picker).toBeFocused();
+  // Once nothing plots it, the solver file alone says so again.
+  await openDock(page, 'Config');
+  await expect(toggle('Va')).toHaveAttribute('aria-pressed', 'false');
+  await expect(toggle('Va')).toBeEnabled();
+});
+
+test('a signal mapped before a run is recorded, whatever Config selects, and stays over a reload', async ({ page }) => {
+  const run = await completedRun(page);
+  await openCase(page, small);
+  await (await openDock(page, 'Config')).locator('summary').filter({ hasText: 'Bus' }).click();
+  await page.getByRole('button', { name: /^Vr\b/ }).click();
+  const results = await openDock(page, 'Results');
+  await expect(results.getByText('No results', { exact: true })).toBeVisible();
+  await plotSignal(page, 'Y', 'p1', 'Branch');
+  await plotSignal(page, 'Color', 'q1', 'Branch');
+  await (await mappingMenu(page, 'Branch', 'Color')).getByRole('group', { name: 'Monitor', exact: true }).getByRole('menuitemradio', { name: 'p2', exact: true }).click();
+  await reload(page, { plot: { y: expect.stringContaining('p1'), color: expect.stringContaining('q1') }, mappings: { branches: { color: { field: 'mon.p2' } } } });
+  await openDock(page, 'Results');
+  await expect(results.getByRole('button', { name: 'Plot Y: p1 on next run', exact: true })).toBeVisible();
+  await expect(results.getByRole('button', { name: 'Plot Color: q1 on next run', exact: true })).toBeVisible();
+  await runCase(page);
+  await expect.poll(run.submitted).toBe(1);
+  expect(run.taken[0]!.monitors).toEqual({ Bus: { '*': ['Va', 'Vm', 'Vr'] }, Branch: { '*': ['p1', 'p2', 'q1'] } });
+  await expect(results.locator('canvas')).toHaveAttribute('aria-busy', 'false');
+  await expect(results.locator('canvas')).toHaveAccessibleName(/^Active power into bus 1 plot/);
+  await expect(results.getByRole('button', { name: 'Plot Color: q1', exact: true })).toBeVisible();
+  await expect(results.locator('.earlier')).toHaveCount(0);
+  // Its results stay those of the solver file when it is no longer plotted.
+  await plotSignal(page, 'Y', 'Vm', 'Bus');
+  await expect(results.locator('.earlier')).toHaveCount(0);
 });
 
 test('a shared signal plots only the chosen class and keeps it on rerun', async ({ page }) => {
@@ -200,8 +232,8 @@ test('a shared signal plots only the chosen class and keeps it on rerun', async 
     { class: 'Genrou', id: 'round', ports: { bus: 1 }, params: {} },
     { class: 'Gensal', id: 'salient', ports: { bus: 2 }, params: {} },
   ] });
-  const picker = page.getByRole('button', { name: /^Plot signal/ });
-  const menu = page.getByRole('menu', { name: 'Plot signal', exact: true });
+  const picker = page.getByRole('button', { name: /^Plot Y: / });
+  const menu = page.getByRole('menu', { name: 'Plot Y', exact: true });
   const show = menu.getByRole('menuitemradio', { name: /^omega\b/ });
   await runCase(page);
   for (const model of ['Genrou', 'Gensal']) {
@@ -209,11 +241,11 @@ test('a shared signal plots only the chosen class and keeps it on rerun', async 
     await menu.getByRole('menuitem', { name: model, exact: true }).click();
     await expect(show).not.toBeChecked();
     await show.click();
-    await expect(picker).toHaveAccessibleName('Plot signal: ' + model + ' omega');
+    await expect(picker).toHaveAccessibleName('Plot Y: ' + model + ' omega');
   }
   await runCase(page);
   await expect.poll(run.submitted).toBe(2);
-  await expect(picker).toHaveAccessibleName('Plot signal: Gensal omega');
+  await expect(picker).toHaveAccessibleName('Plot Y: Gensal omega');
   await picker.click();
   await menu.getByRole('menuitem', { name: 'Gensal', exact: true }).click();
   await expect(show).toBeChecked();
@@ -428,12 +460,14 @@ test('Run gives its place to Stop, in Config and in Results, and Stop cancels th
   const run = page.getByRole('button', { name: 'Run simulation', exact: true }), stop = page.getByRole('button', { name: 'Stop simulation', exact: true });
   const results = page.getByRole('tab', { name: 'Results', exact: true });
   await expect(run).toBeEnabled();
-  const place = await run.boundingBox();
+  const place = (await run.boundingBox())!;
   await run.press('Enter');
   await expect(results).toBeFocused();
   for (const tab of ['Results', 'Config', 'Results'] as const) {
     await openDock(page, tab);
-    await expect.poll(() => stop.boundingBox()).toEqual(place);
+    // It takes the place of Run, or ends where that did beside the plot's pickers.
+    await expect.poll(async () => { const box = (await stop.boundingBox())!; return [box.x + box.width, box.y + box.height / 2]; })
+      .toEqual([place.x + place.width, place.y + place.height / 2]);
   }
   await expect.poll(submitted).toBe(1);
   await stop.press('Enter');
@@ -750,25 +784,15 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   await page.keyboard.press('Escape');
   await runCase(page);
   const dock = page.getByRole('region', { name: 'Results', exact: true });
-  const title = dock.getByRole('button', { name: /^Plot signal:/ });
-  await title.click();
-  const signals = dock.getByRole('menu', { name: 'Plot signal', exact: true });
-  await expect(signals.getByRole('menuitem', { name: 'Derived' })).toBeVisible();
+  const title = dock.getByRole('button', { name: /^Plot Y: / });
+  const values = await plotMenu(page, 'X');
+  await values.getByRole('menuitem', { name: 'Derived', exact: true }).click();
+  await expect(values.getByRole('menuitemradio', { name: /^Bus frequency\b/ })).toHaveAttribute('title', /^f₀ \+ /);
+  await expect(values.getByRole('menuitemradio', { name: /^Frequency deviation\b/ })).toBeVisible();
   await page.keyboard.press('Escape');
-  const values = await mappingMenu(page, 'Monitor', 'X');
-  const derived = values.getByRole('group', { name: 'Derived', exact: true });
-  await expect(derived).toBeVisible();
-  const frequency = derived.getByRole('menuitemradio', { name: 'Bus frequency (Hz)', exact: true });
-  await expect(frequency).toHaveAttribute('title', 'Bus frequency');
-  await expect(derived.getByRole('menuitemradio', { name: 'Frequency deviation (Hz)', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
-  const monitor = (await openDock(page, 'Mappings')).getByRole('group', { name: 'Monitor', exact: true });
-  await expect(monitor.locator('summary .c-action__label')).toHaveText(['X', 'Color']);
-  await openDock(page, 'Results');
-  await title.click();
-  await signals.getByRole('menuitem', { name: 'Derived' }).click();
-  await signals.getByRole('menuitemradio', { name: 'Bus frequency' }).click();
-  await expect(title).toHaveAccessibleName('Plot signal: Bus frequency (Hz)');
+  await plotSignal(page, 'Y', 'Bus frequency', 'Derived');
+  await expect(title).toHaveAccessibleName('Plot Y: Bus frequency (Hz)');
   await mapBusColor(page, 'Derived', 'Frequency deviation (Hz)');
   await page.getByRole('tab', { name: 'Results' }).click();
   await expect(dock.locator('canvas')).toHaveAttribute('aria-busy', 'false');
@@ -794,7 +818,7 @@ test('Bus frequency uses the case base in State and the plot with frequency devi
   } finally { release(); }
   await expect(title).toBeEnabled();
   expect(await canvas.evaluate(node => node.isConnected)).toBe(true);
-  await expect(title).toHaveAccessibleName('Plot signal: Bus frequency (Hz)');
+  await expect(title).toHaveAccessibleName('Plot Y: Bus frequency (Hz)');
   await expect(dock.locator('canvas')).toHaveAccessibleName(/Bus frequency plot \(Hz\)/);
   await expect(dock.locator('canvas')).toHaveAttribute('aria-busy', 'false');
   await expect(page.getByRole('button', { name: 'Dock', exact: true })).toBeEnabled();

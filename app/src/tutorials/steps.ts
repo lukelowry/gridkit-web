@@ -1,7 +1,7 @@
 import { sampledField } from 'case';
 import { outputIds, targetKey } from 'formats';
 import { mappingMark } from 'mapping';
-import { signalMark } from 'monitor';
+import { plotMark } from 'monitor';
 import type { RunSession } from 'run';
 import { addEventMark } from 'study';
 import { classMark } from 'table';
@@ -50,8 +50,8 @@ const map = (property: 'color' | 'elevation', output: string, path: readonly str
 };
 /** Plots an output of the buses against time. */
 const plot = (output: string, text: string): Step => ({
-  marks: dock('results', 'results:signal', signalMark('Bus'), signalMark('Bus', output)), path: ['Dock', 'Results', 'Plot signal', 'Bus', output], text,
-  done: ({ monitor: { trace: { x, y } } }) => !x && y?.scope === 'Bus' && y.output === output,
+  marks: dock('results', plotMark('y'), plotMark('y', 'Bus'), plotMark('y', 'Bus', output)), path: ['Dock', 'Results', 'Y', 'Bus', output], text,
+  done: ({ monitor: { plot } }) => !!plot && !plot.x && plot.y?.scope === 'Bus' && plot.y.output === output,
 });
 const look = (output: string, text: string): Step => ({ marks: dock('results', 'results:plot'), path: ['Dock', 'Results', output], text, done: 'button' });
 

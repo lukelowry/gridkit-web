@@ -30,7 +30,7 @@ it('passes each step as the page shows it or its button is pressed, and keeps th
   study.addEvent('fault_on'); flushSync();
   expect(guide.current).toMatchObject({ at: 1, step: { path: ['Dock', 'Config', 'Run'] } });
   pass();
-  expect(guide.current).toMatchObject({ at: 2, step: { path: ['Dock', 'Results', 'Plot signal', 'Bus', 'Vm'] }, button: undefined });
+  expect(guide.current).toMatchObject({ at: 2, step: { path: ['Dock', 'Results', 'Y', 'Bus', 'Vm'] }, button: undefined });
   pass();
   expect(guide.current).toMatchObject({ at: 3, step: { path: ['Dock', 'Results', 'Vm'] }, button: 'Done' });
   expect(guide.finished).toBeNull();

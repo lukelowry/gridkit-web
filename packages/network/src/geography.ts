@@ -5,15 +5,11 @@ import { renderSignal } from 'renderer';
 export interface MapStyle {
   readonly url: string;
   readonly label: string;
-  readonly attribution?: string;
   readonly lines: readonly string[];
   readonly land?: string;
   readonly water?: string;
 }
-const earth = {
-  url: new URL('./natural-earth-50m.pmtiles', import.meta.url).href,
-  land: 'land', water: 'lakes', attribution: 'Made with Natural Earth',
-};
+const earth = { url: new URL('./natural-earth-50m.pmtiles', import.meta.url).href, land: 'land', water: 'lakes' };
 const countries = ['coastline', 'country_boundaries'];
 const styles: Readonly<Record<string, MapStyle>> = {
   countries: { ...earth, label: 'Countries', lines: countries },

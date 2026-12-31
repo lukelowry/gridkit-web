@@ -1,18 +1,18 @@
-import { fieldOf, referenced, targetOfTable, type SampledField } from 'case';
-import type { ElementTarget } from 'formats';
+import { fieldOf, monitorOf, referenced, targetOfTable, type SampledField } from 'case';
+import { monitoredOutputs, targetKey, type CaseDocument, type ElementTarget, type WantedOutput } from 'formats';
 import type { Scene, View } from 'latkit';
-import type { Look, MappingGroup } from 'mapping';
+import type { Look } from 'mapping';
 import type { Appearance, Preferences } from 'preferences';
 import { denseLines, type rendererFields } from 'renderer';
-import type { Grouping, Quantity, Reader, RunSession } from 'run';
+import { isRecorded, recordableOf, type Grouping, type Quantity, type Reader, type Recordable, type RunSession } from 'run';
 import type { TimeRange } from 'solver';
 import { untrack } from 'svelte';
 import { PlotCamera, type Viewport } from './camera.svelte.js';
-import { mappingRows, valuesOf, type PlannedOutputs } from './mappings.js';
+import { coloringOf, valuesOf } from './coloring.js';
 import { monitorOptions, type monitorFields, type MonitorOptions, type MonitorSettings } from './options.js';
 import { quantityOf, type Plot } from './plot.js';
 import { plotScene, plotTokens, type PlotLook } from './scene.js';
-import { bandOf, colorScale, displayOf, individualLimit, keysOf, scaleKey, traced, traceOf, type Trace, type TraceKeys } from './trace.js';
+import { bandOf, colorScale, displayOf, individualLimit, keysOf, recordedOf, scaleKey, traced, traceOf, usual, type Chosen, type Trace, type TraceKeys } from './trace.js';
 
 /** What a monitor shows, and what it looks like. */
 interface MonitorOf {
@@ -21,25 +21,26 @@ interface MonitorOf {
   readonly preferences: Preferences<typeof monitorFields & typeof rendererFields>;
   readonly appearance: Appearance;
   /** The palettes that mappings share. */
-  palettes(): Pick<Look, 'sequential' | 'diverging'>;
-  /** What the next run is to record, which its mappings name until then. */
-  planned(): readonly PlannedOutputs[];
+  palettes(): Look;
+  /** The case, whose models say what a run of it can record. */
+  document(): CaseDocument;
 }
 /** What a trace asks of a run's recording. */
 interface Asked { readonly trace: Trace; readonly by: Grouping | null; readonly reference: number | null }
 
 /**
- * What a case's monitor plots of the run shown. A trace is kept by name from run to run, and what is drawn of one stays until the
- * recording holds the next.
+ * What a case's monitor plots of the run shown. A trace is kept by name from run to run. What is drawn of one stays until the recording
+ * holds the next, but nothing draws in place of an output that the run did not record.
  */
 export class Monitor {
   /** Whether the plot is on screen: a run's time waits for the views that are. */
   shown = $state(true);
-  #keys = $state.raw<TraceKeys>({ x: null, y: null, color: null, basis: 'value' });
+  #keys = $state.raw<TraceKeys>(usual);
   #drawn = $state.raw<{ readonly run: RunSession; readonly asked: Asked; readonly plot: Plot }>();
   readonly #stop: () => void;
 
-  constructor(private readonly of: MonitorOf) {
+  constructor(private readonly of: MonitorOf, keys = usual) {
+    this.#keys = keys;
     this.#stop = $effect.root(() => {
       $effect(() => { const { run } = this; if (run) return this.#read(run); });
       // Many lines need more of the renderer's memory than the network does.
@@ -50,23 +51,49 @@ export class Monitor {
   readonly run = $derived.by(() => this.of.run());
   /** What the run shown records, once it has recorded a row. */
   readonly quantities: readonly Quantity[] = $derived.by(() => this.run?.quantities ?? []);
+  /** All that a run of the case can record, and among it what the run shown did. */
+  readonly outputs: readonly Recordable[] = $derived.by(() => {
+    const recorded = new Map(this.quantities.map(quantity => [quantity.key, quantity]));
+    const known = recordableOf(this.of.document()).map(output => {
+      const quantity = recorded.get(output.key);
+      recorded.delete(output.key);
+      return quantity ?? output;
+    });
+    return [...known, ...recorded.values()];
+  });
   readonly options: MonitorOptions = $derived.by(() => monitorOptions(this.of.preferences.value.plot));
-  /** What is to be drawn of it. */
-  readonly trace: Trace = $derived.by(() => traceOf(this.#keys, this.quantities));
-  readonly display = $derived.by(() => displayOf(this.trace, this.options.display));
+  /** What is chosen of them. */
+  readonly trace: Chosen = $derived.by(() => traceOf(this.#keys, this.outputs));
+  /** What is chosen, by name. */
+  get keys() { return this.#keys; }
+  /** What a run has to record of what its user chose. */
+  readonly wanted = $derived.by((): readonly WantedOutput[] => {
+    const { x, y, color } = this.#keys, chosen = [x, y, color];
+    return this.outputs.filter(({ key }) => chosen.includes(key)).map(({ scope, output }) => ({ ...targetOfTable(scope), output: monitorOf(output) }));
+  });
+  readonly #defaults = $derived.by(() => monitoredOutputs(this.of.document()));
+  /** Whether `output` waits for the next run to record it. */
+  later(output: Recordable) {
+    const { run } = this;
+    return run && (run.busy || run.recorded) ? run.recorded && !isRecorded(output)
+      : !this.#defaults.get(targetKey(targetOfTable(output.scope)))?.has(monitorOf(output.output));
+  }
+  /** What is to be drawn: the trace, once the run has recorded it. */
+  readonly #recorded = $derived.by(() => recordedOf(this.trace));
+  readonly display = $derived.by(() => this.#recorded ? displayOf(this.#recorded, this.options.display) : { canGroup: false, grouped: false, canFillToZero: false });
 
   // Each step repeats only what it reads, so a style asks nothing of the recording and commands no camera.
   readonly #by = $derived.by(() => this.display.grouped ? this.options.groupBy : null);
   readonly #asked = $derived.by((): Asked | null => {
-    const { run, trace } = this;
-    return run && (trace.x || trace.y) ? { trace, by: this.#by, reference: referenced(trace.basis) ? run.recording.reference : null } : null;
+    const { run } = this, trace = this.#recorded;
+    return run && trace ? { trace, by: this.#by, reference: referenced(trace.basis) ? run.recording.reference : null } : null;
   });
   /** What is drawn. */
-  readonly plot = $derived.by(() => this.#drawn && this.#drawn.run === this.run && this.run.recording.sources.length ? this.#drawn.plot : null);
+  readonly plot = $derived.by(() => this.#drawn && this.#recorded && this.#drawn.run === this.run && this.run.recording.sources.length ? this.#drawn.plot : null);
   /** Whether something else is to be drawn once it is recorded. */
   readonly pending = $derived.by(() => {
     const { run } = this;
-    return !!run && !run.recording.error && (this.plot ? this.#drawn!.asked !== this.#asked : run.busy || run.recorded);
+    return !!run && !run.recording.error && (this.plot ? this.#drawn!.asked !== this.#asked : run.recorded ? !!this.#recorded : run.busy);
   });
   readonly #camera = $derived.by(() => this.run && new PlotCamera(this.run));
 
@@ -95,8 +122,8 @@ export class Monitor {
     reader.want([...read(y, basis), ...read(x, 'value'), ...read(color, 'value')]);
   }
 
-  /** Traces other quantities, or measures them another way, where that can be. */
-  select(change: Partial<Trace>) {
+  /** Traces other outputs, or measures them another way, where that can be. */
+  select(change: Partial<Chosen>) {
     const next = traced(this.trace, change);
     if (next && JSON.stringify(keysOf(next)) !== JSON.stringify(keysOf(this.trace))) this.#keys = keysOf(next);
   }
@@ -134,14 +161,13 @@ export class Monitor {
     return plot && views.length ? { views, time: !plot.x ? 'x' : !plot.y ? 'y' : null } : null;
   }
 
-  // A row's values are read again only when they could answer otherwise.
-  readonly #x = $derived.by(() => this.trace.x);
+  // The values are read again only when they could answer otherwise.
   readonly #colored = $derived.by(() => colorScale(this.trace, this.options.colorBy)?.quantity ?? null);
-  readonly #xValues = $derived.by(() => valuesOf(this.run, this.#x));
-  readonly #colorValues = $derived.by(() => valuesOf(this.run, this.#colored));
-  /** Its rows of the mappings panel. */
-  readonly mappings: MappingGroup = $derived.by(() => ({ id: 'monitor', name: 'Monitor', rows: mappingRows(this, {
-    planned: () => this.of.planned(), first: this.of.appearance.colors(plotTokens).trace, values: { x: this.#xValues, color: this.#colorValues } }) }));
+  readonly #values = $derived.by(() => valuesOf(this.run, this.#colored));
+  /** How its lines are colored, to edit. */
+  readonly coloring = $derived.by(() => coloringOf(this, this.#values, this.of.appearance.colors(plotTokens).trace));
+  /** What its colors look like. */
+  get look() { return this.of.palettes(); }
 
   close() { this.#stop(); }
 }

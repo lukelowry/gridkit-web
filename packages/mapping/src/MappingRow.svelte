@@ -16,11 +16,11 @@
   const next = $derived(row.nextRun.length ? monitoredNext(row.nextRun) : undefined);
   const reads = $derived(row.reads.map(read => row.signalLabel(read.output)).join(', '));
   async function remove() {
-    // Monitor's properties stay and read their default. The network's go, and focus moves to a neighbor or the heading's add.
-    const near = [item, item.nextElementSibling, item.previousElementSibling];
+    // Focus moves to a neighbor or the heading's add.
+    const near = [item.nextElementSibling, item.previousElementSibling];
     row.remove!();
     await tick();
-    near.find(node => node?.isConnected)?.querySelector<HTMLElement>('summary, button')?.focus({ preventScroll: true });
+    near.find(node => node)?.querySelector<HTMLElement>('summary, [aria-haspopup]')?.focus({ preventScroll: true });
   }
 </script>
 

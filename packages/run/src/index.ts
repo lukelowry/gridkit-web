@@ -7,4 +7,4 @@ export { switchingName, switchingTable } from './switching.js';
 export { sampleRecording } from './sample.js';
 
 // What it records: an output of a class's elements each, and the groups a view can draw them by.
-export { columnOf, groupings, overlap, type Grouping, type Quantity } from './quantities.js';
+export { columnOf, groupings, isRecorded, overlap, recordableOf, type Grouping, type Quantity, type Recordable } from './quantities.js';

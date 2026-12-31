@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 import { small, completedRun } from './fixtures/completed-run.js';
-import { caseCommand, json, openFiles, closeMappings, editMapping, mappingPicker, openCurve, openDock, showSection, showTable, runCase } from './app.js';
+import { caseCommand, json, openFiles, closeMappings, editMapping, mappingPicker, openCurve, openDock, plotScale, plotSignal, showSection, showTable, runCase } from './app.js';
 
 async function accessible(page: Page, surface: string) {
   const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
@@ -120,23 +120,26 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const results = page.getByRole('region', { name: 'Results', exact: true });
     await expect(results.locator('canvas')).toHaveAttribute('aria-busy', 'false');
     await accessible(page, 'Results');
-    await results.getByRole('button', { name: 'Results options', exact: true }).click();
-    const axis = results.getByRole('menuitem', { name: 'Y axis', exact: true });
-    await axis.press('ArrowRight');
-    const value = results.getByRole('dialog', { name: 'Y axis', exact: true });
+    await plotSignal(page, 'Y', 'p1', 'Branch');
+    await accessible(page, 'A signal on the next run');
+    await plotSignal(page, 'Y', 'Vm', 'Bus');
+    await expect(results.locator('canvas')).toHaveAttribute('aria-busy', 'false');
+    const value = await plotScale(page, 'Y');
     await value.getByRole('radio', { name: 'Fixed', exact: true }).check();
     await value.getByRole('spinbutton', { name: 'Minimum' }).fill('0');
     await value.getByRole('spinbutton', { name: 'Maximum' }).fill('2');
     await value.getByRole('spinbutton', { name: 'Minimum' }).focus();
-    await accessible(page, 'Y axis');
+    await accessible(page, 'Plot Y');
     await page.keyboard.press('Escape');
-    await expect(axis).toBeFocused();
+    await expect(results.getByRole('menuitem', { name: 'Scale', exact: true })).toBeFocused();
     await page.keyboard.press('Escape');
-    const color = await editMapping(page, 'Monitor', 'Color');
+    const color = await plotScale(page, 'Color');
     await color.getByRole('button', { name: /^Colormap:/ }).click();
     await color.getByRole('radio', { name: 'Plasma', exact: true }).click();
     await expect(color.getByRole('button', { name: 'Colormap: Plasma' })).toBeVisible();
-    await accessible(page, 'Monitor mapping');
+    await accessible(page, 'Plot Color');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
     const table = await showTable(page, 'State');
     await expect(table.getByRole('columnheader', { name: 'Monitor Vm', exact: true })).toBeVisible();
     await accessible(page, 'State with results');

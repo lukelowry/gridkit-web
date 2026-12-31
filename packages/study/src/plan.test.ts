@@ -3,24 +3,23 @@ import { testModels } from 'formats/test/models.ts';
 import { expect, it } from 'vitest';
 import { openStudy } from '../test/study.js';
 
-it('records the defaults and what the mappings read, until the solver file says itself', async () => {
+it('records the defaults or what the solver file says, and what is mapped', async () => {
   const mapped: WantedOutput[] = [{ collection: 'devices', class: 'Branch', output: 'p1' }];
   const { plan, study } = await openStudy({ models: testModels, mapped: () => mapped });
   const checked = () => Object.fromEntries(plan.groups.map(({ scope, signals }) => [scope, signals.filter(signal => signal.checked).map(signal => signal.name)]));
   const signal = (scope: string, name: string) => plan.groups.find(group => group.scope === scope)!.signals.find(signal => signal.name === name)!;
   expect(checked()).toEqual({ Bus: ['Vm', 'Va'], Derived: ['Bus frequency', 'Frequency deviation'], Branch: ['p1'], FutureDevice: [] });
-  expect(plan.selection).toEqual({ Bus: { '*': ['Va', 'Vm'] }, Branch: { '*': ['p1'] } });
   expect([plan.wanted, plan.issue, plan.bytes]).toEqual([mapped, '', 1001 * 6 * 8]);
 
   // Both frequencies come and go with the angle they are derived of.
   expect(signal('Derived', 'Bus frequency')).toMatchObject({ unit: 'Hz', description: 'Remove Va and both frequencies' });
   signal('Derived', 'Bus frequency').toggle!();
-  expect(study.value.monitors).toEqual({ Bus: { '*': ['Vm'] }, Branch: { '*': ['p1'] } });
-  expect(plan.wanted).toEqual([]);
+  expect(study.value.monitors).toEqual({ Bus: { '*': ['Vm'] } });
+  expect(checked()).toEqual({ Bus: ['Vm'], Derived: [], Branch: ['p1'], FutureDevice: [] });
+  expect(signal('Branch', 'p1')).toMatchObject({ checked: true, mapped: true, toggle: undefined });
   expect(signal('Bus', 'Va').description).toBe('Add Va and both frequencies');
   signal('Bus', 'Vm').toggle!();
-  signal('Branch', 'p1').toggle!();
-  expect([plan.issue, plan.bytes]).toEqual(['Select at least one signal.', null]);
+  expect([checked().Branch, plan.issue]).toEqual([['p1'], '']);
 });
 
 it('shows a signal of some elements as mixed, and refuses monitors that cannot be read', async () => {

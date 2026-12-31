@@ -23,32 +23,38 @@ it('lists what each property of a mark is mapped by, and what it could be', asyn
 });
 
 it('maps a property, puts back what it inherits, and turns that off too', async () => {
-  const { network, row } = await testNetwork();
-  expect(network.customized).toBe(false);
+  const { network, row } = await testNetwork(), resets = () => network.groups.map(({ reset }) => !!reset);
+  expect(resets()).toEqual([false, false]);
   row('buses/radius').choose('params.kv');
+  expect(resets()).toEqual([true, false]);
   expect(row('buses/radius')).toMatchObject({ mapping: { kind: 'scale', field: 'params.kv', curve: { anchors: [[0, 3], [1, 12]] } }, reads: [{ output: 'params.kv', basis: 'value' }] });
   row('buses/radius').remove!();
   expect(row('buses/radius').mapping).toBeNull();
-  expect(network.customized).toBe(false);
+  expect(resets()).toEqual([false, false]);
   row('buses/color').remove!();
   expect(row('buses/color').mapping).toBeNull();
   expect(network.draw({ recorded: null }).scene.marks!.find(({ name }) => name === 'buses')).not.toHaveProperty('color');
   // Chosen again, what it inherits is nothing of its own.
   row('buses/color').choose('params.kv');
-  expect(network.customized).toBe(false);
+  expect(resets()).toEqual([false, false]);
   row('buses/color').choose('number');
   const { mapping } = row('buses/color');
   expect(() => row('buses/color').set({ ...mapping, curve: { interpolation: 'linear', domain: 'fixed', anchors: [[0, 0], [1, 2]] } } as never)).toThrow('between 0 and 1');
   expect(row('buses/color').mapping).toBe(mapping);
-  network.reset();
+  row('branches/width').choose('mon.p1');
+  network.groups[0]!.reset!();
   expect(row('buses/color').mapping).toMatchObject({ field: 'params.kv' });
+  // Each mark resets on its own.
+  expect(row('branches/width').mapping).toMatchObject({ field: 'mon.p1' });
+  expect(resets()).toEqual([false, true]);
 });
 
 it('keeps a mapping of what no run records yet, and asks the next to record it', async () => {
   const { network, row } = await testNetwork(), outputs = (wanted: readonly WantedOutput[]) => wanted.map(({ output }) => output);
   row('branches/width').choose('mon.p1');
   row('buses/bearing').choose('derived.busFrequency');
-  expect(outputs(network.wanted)).toEqual(['Vm', 'Va', 'p1']);
+  // The voltage its buses are colored by otherwise is no mapping of its user's.
+  expect(outputs(network.wanted)).toEqual(['Va', 'p1']);
   expect(network.sampled.map(({ field }) => field)).toEqual(['Vm', 'busFrequency', 'p1']);
   expect(row('branches/width')).toMatchObject({ mapping: { field: 'mon.p1' }, extents: { all: 'Whole simulation', shown: 'Each time step' } });
   expect(network.draw({ recorded: null }).scene.marks!.find(({ name }) => name === 'branches')).toMatchObject({ width: { atMost: 1.5 } });

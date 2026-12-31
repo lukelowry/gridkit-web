@@ -9,7 +9,7 @@ export { dataset, refOf, rowsOf, tableOf, targetOfTable } from './tables.js';
 export { Views, type TableName } from './views.svelte.js';
 
 // Its signals: how each is named, measured and grouped.
-export { grouped, sampledField, sampledName, signalAvailable, signalLabel, signalName, signalsOf, signalSource } from './signals.js';
+export { grouped, monitorOf, sampledField, sampledName, signalAvailable, signalLabel, signalName, signalsOf, signalSource } from './signals.js';
 export { bases, defaultBand, deviates, fieldOf, flowSign, leastSpan, measureOf, measureUnit, outputMeasure, percentable, referenced, referenceField } from './measure.js';
 export type { Measure } from './measure.js';
 export { measuredOutput, recordingName, referenceName, type RecordedOutput, type SampledField } from './recorded.js';
