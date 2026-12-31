@@ -1,5 +1,5 @@
 # The app, with GridKit, served by Caddy.
-FROM node:24.23.0-alpine AS app
+FROM node:26.15.1-alpine AS app
 WORKDIR /build
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
