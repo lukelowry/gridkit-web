@@ -415,6 +415,15 @@ test('a renderer can add an HTTPS map without changing the library', async ({ pa
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('what is typed to search shows in a narrow table', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('./');
+  await openCase(page);
+  const search = (await openDock(page, 'Model')).getByRole('searchbox', { name: 'Search elements' });
+  await search.fill('North');
+  expect((await search.boundingBox())!.width).toBeGreaterThan(50);
+});
+
 test('one map archive serves multiple cases without a library', async ({ page }) => {
   await page.route('**/config.json', route => route.fulfill({ json: { ...config, library: null } }));
   let requests = 0;

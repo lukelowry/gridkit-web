@@ -18,6 +18,8 @@ export interface Step {
   readonly path: readonly string[];
   /** A gesture or observation that the path alone does not convey. */
   readonly text?: string;
+  /** The text where a finger does it. */
+  readonly touch?: string;
   readonly done: ((session: CaseSession, workspace: Workspace) => boolean) | 'button';
 }
 /** Steps in order. Each tutorial ends on a result to look at. */
@@ -96,7 +98,7 @@ export const tutorials: readonly Tutorial[] = [
   { id: 'bus', title: 'Fault a bus from the map', icon: 'pointer', summary: 'Fault at a selected bus', steps: [
     // No control does this step, so nothing is lit and the whole map shows.
     { marks: [], path: ['Bus'], text: 'Select a bus on the map.', done: ({ views }) => views.selected?.collection === 'buses' },
-    { marks: [elementMark('fault_on')], path: ['Simulate fault'], text: 'Right-click the selected bus.', done: faultedHere },
+    { marks: [elementMark('fault_on')], path: ['Simulate fault'], text: 'Right-click the selected bus.', touch: 'Hold a finger on the selected bus.', done: faultedHere },
     play,
   ] },
   { id: 'line', title: 'Inspect a line', icon: 'parameters', summary: 'Line parameters and state', steps: [
@@ -104,6 +106,6 @@ export const tutorials: readonly Tutorial[] = [
     { marks: dock('model', classMark(), classMark(branches)), path: ['Dock', 'Model', 'Filter by class', 'Branch'], text: 'Lines and transformers',
       done: ({ views }) => views.tableClass === branches },
     { marks: dock('model', 'table:state'), path: ['Dock', 'Model', 'State'], text: 'Current, tap and status', done: ({ tables, views }) => tables.shown && views.table === 'state' },
-    { marks: [elementMark('properties')], path: ['Properties'], text: 'Right-click a line.', done: (_, { dialogs }) => dialogs.showing('element') },
+    { marks: [elementMark('properties')], path: ['Properties'], text: 'Right-click a line.', touch: 'Hold a finger on a line.', done: (_, { dialogs }) => dialogs.showing('element') },
   ] },
 ];

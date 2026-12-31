@@ -50,7 +50,9 @@
 </DockPanel>
 
 <style>
-  .c-toolbar > :global(.search-field) { flex: 1; }
+  /* The search has its own row where what is typed would not show beside the rest. */
+  .c-toolbar { flex-wrap: wrap; }
+  .c-toolbar > :global(.search-field) { flex: 1 0 9rem; }
   /* Its first icon, not its first button, starts where what is under it does. */
   .tables { display: flex; flex: none; gap: var(--spacing-2xs); margin-inline: calc(-1 * var(--spacing-sm)) var(--spacing-xs); }
   .match-count { flex: none; color: var(--color-text-3); font: var(--type-caption); white-space: nowrap; }

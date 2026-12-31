@@ -21,14 +21,20 @@ export class Tutorials {
   /** The ids of the tutorials finished in this browser. */
   completed = $state.raw<ReadonlySet<string>>(new Set());
 
-  constructor(private readonly workspace: Workspace) { this.completed = stored(workspace.host.storage); }
+  readonly #touch: ReturnType<Workspace['host']['media']>;
 
-  /** The step to do and where it comes, and the label of the button that passes it, on a step with one. */
+  constructor(private readonly workspace: Workspace) {
+    this.completed = stored(workspace.host.storage);
+    this.#touch = workspace.host.media('(pointer: coarse)');
+  }
+
+  /** The step to do and where it comes, its text, and the label of the button that passes it, on a step with one. */
   readonly current = $derived.by(() => {
     if (!this.#running) return null;
     const { tutorial, at } = this.#running, step = tutorial.steps[at]!;
     const button = step.done !== 'button' ? undefined : at + 1 < tutorial.steps.length ? 'Next' : 'Done';
-    return { kind: 'step', tutorial, at, step, button } as const;
+    const text = this.#touch.current && step.touch || step.text;
+    return { kind: 'step', tutorial, at, step, text, button } as const;
   });
   /** The tutorial just finished, and the next not yet finished after it: shown until another starts or it is put away. */
   readonly finished = $derived.by(() => {

@@ -55,9 +55,9 @@
   // Each step is said as the note shows it, in the workspace's own voice: the note arrives with the case, too late to say its first.
   $effect(() => {
     if (shown?.kind === 'step') {
-      const { tutorial, at, step } = shown;
+      const { tutorial, at, step, text } = shown;
       const path = `Step ${at + 1} of ${tutorial.steps.length}: ${step.path.join(', ')}.`;
-      void notices.announce(step.text ? path + ' ' + step.text : path);
+      void notices.announce(text ? path + ' ' + text : path);
     } else if (shown) void notices.announce(`${shown.tutorial.title}: tutorial complete.`);
   });
   /** The note's own button, on a step that has one and on a finished tutorial. */
@@ -211,14 +211,13 @@
     </div>
     <div class="body" class:turning>
       {#if shown.kind === 'step'}
-        {@const { step } = shown}
-        {@const { path } = step}
+        {@const { step: { path }, text } = shown}
         <div>
           <p class="path">
             <span class="sr-only">Step {shown.at + 1} of {tutorial.steps.length}:</span>
             {#each path as name, index (index)}{#if index}<Icon name="chevron" />{/if}<b class:off={index !== Math.min(hop, path.length - 1)}>{name}</b>{/each}
           </p>
-          {#if step.text}<p class="text">{step.text}</p>{/if}
+          {#if text}<p class="text">{text}</p>{/if}
         </div>
         {#if shown.button}<button type="button" class="primary" bind:this={button} onclick={go}>{shown.button}</button>{/if}
       {:else}

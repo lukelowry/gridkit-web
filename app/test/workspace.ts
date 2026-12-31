@@ -15,7 +15,7 @@ export function testHost(kept: Record<string, string> = {}, state: unknown = nul
     save: vi.fn<Host['save']>(),
     storage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => { stored.set(key, value); } },
     history,
-    media: () => ({ current: false }),
+    media: (): ReturnType<Host['media']> => ({ current: false }),
   } satisfies Host;
 }
 
