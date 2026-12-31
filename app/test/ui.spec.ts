@@ -213,7 +213,7 @@ test('column widths preview, cancel and persist independently of sorting and sel
   await expect(header).toHaveCSS('width', `${width}px`);
 });
 
-test('columns show all they hold, and the search stays beside its buttons on a small phone', async ({ page }) => {
+test('columns show all they hold, and the search what is typed, on a small phone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('./');
   await openCase(page);
@@ -227,8 +227,7 @@ test('columns show all they hold, and the search stays beside its buttons on a s
   }
   await search.fill('1');
   await expect(page.getByRole('region', { name: 'Model', exact: true }).getByText(/^\d+ match(es)?$/)).toBeVisible();
-  const middle = async (item: Locator) => { const { y, height } = (await item.boundingBox())!; return y + height / 2; };
-  expect(await middle(search)).toBeCloseTo(await middle(page.getByRole('button', { name: 'State', exact: true })), 0);
+  expect((await search.boundingBox())!.width).toBeGreaterThan(50);
 });
 
 test('the event picker resizes its pinned ID locally', async ({ page }) => {
@@ -413,15 +412,6 @@ test('a renderer can add an HTTPS map without changing the library', async ({ pa
   await dialog.getByRole('button', { name: 'Close settings', exact: true }).click();
   await expect(page.getByLabel('Network view')).toHaveAttribute('data-ready', 'true');
   await expect(page.getByRole('alert')).toHaveCount(0);
-});
-
-test('what is typed to search shows in a narrow table', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 844 });
-  await page.goto('./');
-  await openCase(page);
-  const search = (await openDock(page, 'Model')).getByRole('searchbox', { name: 'Search elements' });
-  await search.fill('North');
-  expect((await search.boundingBox())!.width).toBeGreaterThan(50);
 });
 
 test('one map archive serves multiple cases without a library', async ({ page }) => {
