@@ -23,7 +23,7 @@
 </script>
 
 <div class="element-table">
-  <VirtualTable id="case-elements" bind:this={grid} source={tables.source} columns={tables.visible} identity={{ label: 'ID', width: columnWidth.min }}
+  <VirtualTable id="case-elements" bind:this={grid} rows={tables.rows} columns={tables.visible} identity={{ label: 'ID', width: columnWidth.min }}
     label={tables.label} query={views.query} resetKey={views.table + views.tableClass}
     bind:widths={tables.widths} bind:sort={tables.sort}
     bind:selected={() => views.selected?.id ?? null, id => views.select(id === null ? null : ref(id))}

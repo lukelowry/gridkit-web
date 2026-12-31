@@ -7,17 +7,26 @@ import { busState } from './network.js';
 
 type Counts = { total: number; observed: Map<string, Observed> };
 
+/** A state's file, and where each element's values start and end in it, by the element's row in the case. */
+export interface StateRows { readonly bytes: Bytes; readonly buses?: Uint32Array; readonly devices?: Uint32Array }
 export interface State {
   readonly offline: readonly string[];
   readonly issues: readonly string[];
   readonly counts: ReadonlyMap<string, Counts>;
-  read(at: RowAddress | undefined): JsonObject | undefined;
+  readonly rows: StateRows;
+}
+
+/** What a state gives the element at `at`. */
+export function stateRow(rows: StateRows, at: RowAddress | undefined): JsonObject | undefined {
+  const places = at && at.collection !== 'signals' ? rows[at.collection] : undefined;
+  if (!at || !places) return;
+  const start = places[at.index * 2]!, end = places[at.index * 2 + 1]!;
+  if (end) return unpack<JsonObject>(rows.bytes.subarray(start, end));
 }
 
 /** Reads a state against its case, matching rows by identifier as GridKit does. */
 export function indexState(bytes: Bytes, owner: CaseDocument): State {
   const reader = new Reader(bytes), offline: string[] = [], issues: string[] = [], counts = new Map<string, Counts>();
-  /** Where each row's values start and end, by collection. */
   const places: { buses?: Uint32Array; devices?: Uint32Array } = {};
   for (const target of [{ collection: 'buses' }, { collection: 'devices' }, ...owner.targets] as const)
     if (target.collection !== 'signals') counts.set(targetKey(target), { total: owner.count(target), observed: new Map() });
@@ -71,15 +80,7 @@ export function indexState(bytes: Bytes, owner: CaseDocument): State {
   }
   reader.end();
   if (!places.buses && owner.count({ collection: 'buses' })) issues.push('No buses have state.');
-  return {
-    offline, issues, counts,
-    read(at) {
-      const place = at && at.collection !== 'signals' ? places[at.collection] : undefined;
-      if (!at || !place) return;
-      const start = place[at.index * 2]!, end = place[at.index * 2 + 1]!;
-      if (end) return unpack<JsonObject>(bytes.subarray(start, end));
-    },
-  };
+  return { offline, issues, counts, rows: { bytes, ...places } };
 }
 
 export function stateFields(document: CaseDocument, state: State, target: ElementTarget): readonly FieldInfo[] {

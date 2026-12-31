@@ -48,7 +48,7 @@ export class CaseSession {
     this.plan = new MonitorPlan(this.study, () => this.network.wanted);
     this.monitor = new Monitor({ run, preferences, appearance, palettes: () => this.network.look,
       planned: () => this.plan.groups.map(({ scope, signals }) => ({ scope, outputs: signals.filter(({ checked }) => checked).map(({ name }) => name) })) });
-    this.tables = new Tables(opened, views, preferences, () => inputs.state.value, () => simulation.run?.values ?? null);
+    this.tables = new Tables(opened, views, preferences, () => inputs.state, run);
 
     this.#stop = $effect.root(() => {
       $effect(() => simulation.handOver());

@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { getAbortSignal, untrack } from 'svelte';
   import { labelOf, type OpenCase, type OpenState } from 'case';
-  import { portsOf, type CaseIssue, type ElementRef, type JsonObject } from 'formats';
+  import { portsOf, type CaseIssue, type ElementRef } from 'formats';
   import { getNotices, type IconName } from 'ui';
   import Dialog from 'ui/Dialog.svelte';
   import FieldValues from './FieldValues.svelte';
@@ -23,18 +23,7 @@
   const row = untrack(() => document.get(element)!);
   const { collection } = row.ref, value = row.value;
   const { class: kind, label: identifier } = labelOf(row);
-  /** Has `show` take what `read` answers, while the effect that calls this holds. */
-  function reading<T>(read: (signal: AbortSignal) => Promise<T>, show: (value: T) => void) {
-    const abort = new AbortController(), { signal } = abort;
-    read(signal).then(value => { if (!signal.aborted) show(value); },
-      error => { if (!signal.aborted && error.name !== 'AbortError') notices.notify(error.message); });
-    return () => abort.abort();
-  }
-  let starting = $state.raw<JsonObject>();
-  $effect(() => {
-    starting = undefined;
-    return from ? reading(signal => from.element(row.ref, signal), values => { starting = values; }) : undefined;
-  });
+  const starting = $derived(from?.element(row.ref));
   const definitions = untrack(() => document.ports({ collection, class: kind }));
   const metadata = untrack(() => document.fields({ collection, class: kind }));
   const name = collection !== 'devices' || typeof value.name === 'string' ? String(value.name ?? '') : undefined;
@@ -48,7 +37,11 @@
       text: connection == null ? 'Not connected' : String(document.number(connection)) };
   });
   let completion = $state.raw<readonly CaseIssue[]>([]);
-  $effect(() => reading(signal => opened.issues(row.ref, signal), issues => { completion = issues; }));
+  $effect(() => {
+    const signal = getAbortSignal();
+    opened.issues(row.ref, signal).then(issues => { if (!signal.aborted) completion = issues; },
+      error => { if (!signal.aborted && error.name !== 'AbortError') notices.notify(error.message); });
+  });
   const sections: readonly { id: string; label: string; icon: IconName }[] = $derived([
     { id: 'details', label: 'Details', icon: 'info' },
     ...(ports.length ? [{ id: 'connections', label: 'Connections', icon: 'network' as const }] : []),

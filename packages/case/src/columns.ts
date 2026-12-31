@@ -1,4 +1,4 @@
-import type { CaseDocument, Connection, FieldInfo, State } from 'formats';
+import { stateRow, type CaseDocument, type Connection, type FieldInfo, type State } from 'formats';
 import { reference, type Fields } from 'latkit';
 import { targetOfTable } from './tables.js';
 
@@ -36,7 +36,7 @@ export function caseColumns(document: CaseDocument, table: string, names: readon
 /** The fields `names` a state gives a case table's rows from `offset`, each row decoded once. */
 export function stateColumns(document: CaseDocument, state: State, known: readonly FieldInfo[], table: string, names: readonly string[], offset: number): Batch {
   const target = targetOfTable(table), { collection } = target, ids = document.ids(collection), indices = [...document.indices(target, offset, batchSize)];
-  const rows = indices.map(index => state.read({ collection, index })), fields: Record<string, Column> = {};
+  const rows = indices.map(index => stateRow(state.rows, { collection, index })), fields: Record<string, Column> = {};
   for (const { id, kind, presence } of known) {
     const column = names.includes(id) && presence.present ? scalars(kind, rows, row => row?.[id.slice('state.'.length)]) : undefined;
     if (column) fields[id] = column;

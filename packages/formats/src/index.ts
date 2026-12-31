@@ -1,6 +1,6 @@
 // A case: its elements, their fields and connections.
 export { indexCase, type Case, type FileIndex } from './case-file.js';
-export { CaseDocument } from './document.js';
+export { CaseDocument, type RowAddress } from './document.js';
 export { collections, identifierOf, portsOf, targetKey, targetOf } from './elements.js';
 export type { Connection, ElementRecord, ElementRef, ElementTarget, Space } from './elements.js';
 export type { FieldInfo } from './fields.js';
@@ -9,7 +9,7 @@ export { Models, modelsSchema, type Model } from './models.js';
 export { caseIssues, type CaseIssue } from './readiness.js';
 
 // The other input files, and how any is named and read.
-export { indexState, stateFields, type State } from './state.js';
+export { indexState, stateFields, stateRow, type State, type StateRows } from './state.js';
 export { indexPartition, type Partition } from './partition.js';
 export { readInput, unpack, type Input } from './messagepack.js';
 export { inputs, named, type InputKind } from './filenames.js';

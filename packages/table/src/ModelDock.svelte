@@ -17,6 +17,9 @@
   let table = $state<ElementTable>(), matches = $state(0);
   /** Whether the class listed has a state to show. Every class together shows no more than names. */
   const stated = $derived(!!views.target && views.listing(views.target).includes('state'));
+  /** From when it is first on screen, the table stays, with where it was scrolled to. */
+  let mounted = $state(false);
+  $effect.pre(() => { mounted ||= tables.shown; });
   export function focus() { table?.focus(); }
 </script>
 
@@ -41,8 +44,7 @@
       {/snippet}
     </SearchField>
   </div>
-  <!-- A table finds the element selected as it is shown, so it is there only while its tab is. -->
-  {#if tables.shown}
+  {#if mounted}
     <ElementTable bind:this={table} document={opened.document} {tables} {views} {onopen} {onmenu} onresults={total => { matches = total; }} />
   {/if}
 </DockPanel>

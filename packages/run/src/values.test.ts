@@ -80,3 +80,32 @@ it('reads just the rows on screen, and all of them for a full-class sort', async
   expect(asked).toHaveLength(2);
   values.close();
 });
+
+it('shows what was read of rows scrolled past meanwhile, and reads the next at once', async () => {
+  vi.useFakeTimers();
+  try {
+    const { values, asked } = opened(() => 1, bus, [a]);
+    values.show(bus, [b]);
+    expect(asked).toHaveLength(1);
+    asked[0]!.answer(Float64Array.of(0.5, 0.98));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(recordedValue(values.current!, a, 1)).toBe(0.98);
+    // Only time waits between two reads.
+    await vi.advanceTimersByTimeAsync(250);
+    expect(asked.map(({ columns }) => columns)).toEqual([[0, 1], [-1, 2]]);
+    asked[1]!.answer(Float64Array.of(NaN, 1.01));
+    await vi.advanceTimersByTimeAsync(0);
+    values.moved();
+    expect(asked).toHaveLength(2);
+    values.show(bus, [a, b]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked).toHaveLength(3);
+    // With nothing on screen it rests, and keeps what it read.
+    values.show(null, null);
+    asked[2]!.answer(new Float64Array(4));
+    await vi.advanceTimersByTimeAsync(500);
+    values.moved();
+    expect([asked.length, values.current?.whole]).toEqual([3, false]);
+    values.close();
+  } finally { vi.useRealTimers(); }
+});

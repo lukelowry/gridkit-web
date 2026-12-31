@@ -2,26 +2,38 @@ import { sampledName, type OpenCase, type OpenState, type RunValues, type Views 
 import { targetKey, type ElementTarget } from 'formats';
 import type { Preferences } from 'preferences';
 import { untrack } from 'svelte';
-import type { TableSort, TableSource } from 'ui';
+import type { TableRows, TableSort } from 'ui';
 import { caseColumns, classColumn, nameColumn, ordered, stateColumns, type Column } from './columns.js';
 import type { tableFields, TableChoice, TableChoices } from './fields.js';
 
 const unchosen: TableChoice = { order: [], visible: {}, widths: {}, sort: null };
 
+/** The state a run starts from: the one named, and what it holds once read. */
+interface StateInput { readonly file: object | null; readonly value: OpenState | null; readonly error: string }
+/** What State reads of a run. */
+interface RecordedRun {
+  readonly busy: boolean;
+  readonly recorded: boolean;
+  /** What it recorded of each class, by key. */
+  readonly outputsByTarget: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Those of the elements last asked for, at the time shown. */
+  readonly values: RunValues | null;
+  readonly clock: { readonly playing: boolean };
+}
+
 /**
  * The table of an open case: the columns, sort and rows of the class its views list. Parameters shows what the case gives each
- * element, State what `state` gives it and what a run recorded of it, `values`.
+ * element, State what `state` gives it and what `run` recorded of it.
  */
 export class Tables {
   /** Whether a table is on screen. */
   shown = $state(false);
   /** What was chosen of State lasts as long as the case: what there is to show changes with its states and runs. */
   #state = $state.raw<TableChoices>({});
-  #rows = $state.raw<readonly string[]>([]);
-  #framed: RunValues | null = null;
+  #listed = $state.raw<readonly string[]>([]);
 
   constructor(private opened: OpenCase, private views: Views, private preferences: Preferences<typeof tableFields>,
-    private state: () => OpenState | null, private values: () => RunValues | null) {}
+    private state: () => StateInput, private run: () => RecordedRun | null | undefined) {}
 
   readonly #class = $derived.by(() => this.opened.classes.find(({ key }) => key === this.views.tableClass));
   /** The class listed. */
@@ -34,16 +46,24 @@ export class Tables {
     if (this.views.table === 'state') this.#state = tables; else this.preferences.set({ tables });
   }
 
-  /** The outputs recorded of the class listed. They stay the same from one time to the next. */
-  readonly #recorded = $derived.by(() => {
-    const values = this.values();
-    return values && targetKey(values.target) === this.views.tableClass ? values.outputs : undefined;
+  // While another state is read, or a run has recorded nothing yet, the columns of the last stay in place.
+  #lastState: OpenState | null = null;
+  readonly #given = $derived.by(() => {
+    const { file, value, error } = this.state();
+    return value || !file || error ? this.#lastState = value : this.#lastState;
   });
+  #lastOutputs: RecordedRun['outputsByTarget'] | undefined;
+  readonly #outputs = $derived.by(() => {
+    const run = this.run();
+    return run?.busy && !run.recorded ? this.#lastOutputs : this.#lastOutputs = run?.outputsByTarget;
+  });
+  /** The outputs recorded of the class listed. */
+  readonly #recorded = $derived.by(() => [...this.#outputs?.get(this.views.tableClass) ?? []]);
   /** Every column its user can show, move or hide, in order. */
   readonly columns = $derived.by((): readonly Column[] => {
     const { document } = this.opened, { table, target } = this.views, { order, visible } = this.#choice;
     const own = !target ? [] : table === 'parameters' ? caseColumns(document, target)
-      : stateColumns(document, target, this.state()?.fields(target) ?? [], this.#recorded ?? []);
+      : stateColumns(document, target, this.#given?.fields(target) ?? [], this.#recorded);
     return ordered(!target || this.#class?.named ? [nameColumn, ...own] : own, order, ({ key }) => key)
       .map(column => ({ ...column, visible: visible[column.key] ?? column.visible }));
   });
@@ -65,45 +85,41 @@ export class Tables {
 
   get widths() { return this.#choice.widths; }
   set widths(widths) { this.#choose({ widths }); }
-
-  // Read a part at a time, so a column resized neither sorts the rows again nor reads them.
-  /** Where the column sorted by is, null for the element's own number or ID; undefined while it is not on screen. */
-  readonly #sorted = $derived.by(() => {
-    const key = this.#choice.sort?.key, at = this.visible.findIndex(column => column.key === key);
-    return key === 'id' ? null : at < 0 ? undefined : at;
+  /** What the rows are sorted by: a column on screen, or `id`. */
+  readonly #sort = $derived.by((): TableSort | null => {
+    const { sort } = this.#choice;
+    return sort && (sort.key === 'id' || this.visible.some(({ key }) => key === sort.key)) ? sort : null;
   });
-  readonly #direction = $derived.by(() => this.#choice.sort?.dir);
-  readonly #sort = $derived.by((): TableSort | null =>
-    this.#sorted === undefined || !this.#direction ? null : { column: this.#sorted, dir: this.#direction });
   get sort() { return this.#sort; }
-  set sort(next) {
-    this.#choose({ sort: next && { key: next.column === null ? 'id' : this.visible[next.column]!.key, dir: next.dir } });
-  }
+  set sort(sort) { this.#choose({ sort }); }
 
-  readonly #keys = $derived.by(() => JSON.stringify(this.visible.map(({ key }) => key)));
-  /** The rows. A window read in an effect is read again, where it is, as what the run shows changes. */
-  readonly source = $derived.by((): TableSource => {
-    const { target, table } = this.views, state = table === 'state';
-    const { window, locate } = this.opened.table({ target, keys: JSON.parse(this.#keys) as string[], state: state ? this.state() : null });
-    return !state ? { window, locate: locate! } : {
-      window: (...asked) => { this.#frame(); return window(...asked); },
-      locate: (...asked) => { untrack(() => this.#frame()); return locate!(...asked); },
-    };
+  #rank: { readonly run: object; readonly by: string; readonly values: RunValues } | null = null;
+  /** The values State is sorted by, where a run recorded them: while time moves, those it was sorted by first, so that rows stay in place. */
+  readonly #ranked = $derived.by(() => {
+    const sort = this.#sort, run = this.run(), { table, tableClass } = this.views;
+    if (!sort || !run || table !== 'state' || sampledName(sort.key) === null) this.#rank = null;
+    else {
+      const by = JSON.stringify([tableClass, sort.key, sort.dir]), { values } = run;
+      if (this.#rank?.run !== run || this.#rank.by !== by) this.#rank = null;
+      if (values?.whole && targetKey(values.target) === tableClass && !(this.#rank && run.clock.playing)) this.#rank = { run, by, values };
+    }
+    return this.#rank?.values ?? null;
   });
-  #frame() {
-    const values = this.values();
-    if (values !== this.#framed) this.opened.frame(this.#framed = values);
-  }
+  readonly rows = $derived.by((): TableRows => {
+    const { target, table } = this.views;
+    return this.opened.table(table === 'state' ? { target, state: this.#given, values: () => this.run()?.values ?? null, ranked: () => this.#ranked } : { target });
+  });
 
-  /** Says which rows are on screen. */
+  /** Says which rows are drawn. */
   list = (ids: readonly string[]) => {
-    const rows = untrack(() => this.#rows);
-    if (rows.length !== ids.length || ids.some((id, at) => id !== rows[at])) this.#rows = ids;
+    const rows = untrack(() => this.#listed);
+    if (rows.length !== ids.length || ids.some((id, at) => id !== rows[at])) this.#listed = ids;
   };
-  /** What State needs of a run while it is on screen: the rows there, or the whole class to sort it by what was recorded. */
+  /** What State needs of a run while it is on screen: the rows drawn, or the whole class to sort by what was recorded. */
   readonly reads = $derived.by((): { readonly target: ElementTarget; readonly ids: readonly string[] | null } | null => {
-    const { table, target } = this.views, sorted = this.#sorted;
+    const { table, target } = this.views, sort = this.#sort;
     if (!this.shown || table !== 'state' || !target) return null;
-    return { target, ids: sorted != null && sampledName(this.visible[sorted]!.key) !== null ? null : this.#rows };
+    const whole = sort && sampledName(sort.key) !== null && !(this.#ranked && this.run()?.clock.playing);
+    return { target, ids: whole ? null : this.#listed };
   });
 }

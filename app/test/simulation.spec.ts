@@ -268,17 +268,15 @@ test('solver fields take effect immediately, persist across navigation and expor
   await expect(form.locator('input[type="file"]')).toHaveCount(0);
   await expect(form.getByRole('heading')).toHaveText(['Events', 'Results', 'Integration']);
   const recording = form.getByRole('group', { name: 'Results', exact: true });
-  const inputs = recording.getByRole('spinbutton');
-  await expect(inputs).toHaveCount(2);
-  await expect(inputs.first()).toHaveAccessibleName('Duration');
-  await expect(inputs.last()).toHaveAccessibleName('Output interval');
-  await inputs.first().fill('12');
-  await expect(inputs.last()).toHaveValue('0.01');
+  const interval = recording.getByRole('spinbutton');
+  await expect(interval).toHaveAccessibleName('Output interval');
+  await page.getByLabel('Duration', { exact: true }).fill('12');
+  await expect(interval).toHaveValue('0.01');
   const estimate = recording.getByRole('status', { name: 'Estimated memory needed' });
   await expect(estimate).toHaveText('Est. Memory Needed ≈ 0.048 MB');
-  await inputs.last().fill('');
+  await interval.fill('');
   await expect(estimate).toBeEmpty();
-  await inputs.last().fill('0.01');
+  await interval.fill('0.01');
   await expect(estimate).toHaveText('Est. Memory Needed ≈ 0.048 MB');
   await expect(recording.locator('summary').first()).toBeVisible();
   const integration = form.getByRole('group', { name: 'Integration' });
@@ -535,8 +533,8 @@ test('State shows what the run recorded of the class shown at the time shown, in
   const row = (name: string) => grid.getByRole('row').filter({ has: page.getByRole('gridcell', { name, exact: true }) });
   await expect(grid.getByRole('columnheader')).toHaveText(['ID', 'Name', 'Va', 'Vm']);
   // The run ends at 1 s, where each bus's Va and Vm have fallen by 0.3.
-  await expect(row('North').getByRole('gridcell')).toHaveText(['1', 'North', '0.9', '0.7']);
-  await expect(row('South').getByRole('gridcell')).toHaveText(['2', 'South', '1', '0.8']);
+  await expect(row('North').getByRole('gridcell')).toHaveText(['1', 'North', '0.90000', '0.70000']);
+  await expect(row('South').getByRole('gridcell')).toHaveText(['2', 'South', '1.00000', '0.80000']);
   const sort = grid.getByRole('button', { name: 'Sort by Monitor Vm', exact: true });
   await sort.click();
   await sort.click();

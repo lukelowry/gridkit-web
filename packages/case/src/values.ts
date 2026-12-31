@@ -4,6 +4,8 @@ import type { ElementTarget } from 'formats';
 export interface RunValues {
   readonly target: ElementTarget;
   readonly at: number;
+  /** Whether it holds every element recorded, or only those asked for. */
+  readonly whole: boolean;
   /** The outputs it records of them, each once, in the order the run lists them. */
   readonly outputs: readonly string[];
   /** Each element's row of `values`, by its id. */

@@ -82,6 +82,7 @@ test('table defaults to Bus with its controls above it and read-only element pro
   await openCase(page);
   const panel = page.getByRole('region', { name: 'Model', exact: true });
   await expect(panel.getByRole('button', { name: 'Filter by class: Bus', exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'State', exact: true })).toBeEnabled();
   await expect(panel.getByRole('button', { name: 'Columns', exact: true })).toBeVisible();
   const search = panel.getByRole('searchbox', { name: 'Search elements' });
   await search.fill('North');
@@ -139,9 +140,8 @@ test('columns reorder by grip and keyboard and toggle visibility independently',
 test('column widths preview, cancel and persist independently of sorting and selection', async ({ page }) => {
   await page.goto('./');
   await openCase(page);
-  await selectClass(page, '');
-  const grid = page.getByRole('grid', { name: 'All classes' });
-  const header = grid.locator('[role="columnheader"][data-column="class"]');
+  const grid = page.getByRole('grid', { name: 'Bus', exact: true });
+  const header = grid.locator('[role="columnheader"][data-column="name"]');
   const handle = header.getByRole('separator');
   await header.getByRole('button').click();
   await grid.getByRole('gridcell', { name: 'North', exact: true }).click();
@@ -838,9 +838,26 @@ test('10k bus tables keep DOM bounded and properties read-only', async ({ page }
   await openCase(page, { ...fixture, buses: Array.from({ length: 10_000 }, (_, i) => ({ ...fixture.buses[0]!, number: i + 1, name: 'Bus ' + (i + 1) })) });
   const grid = page.getByRole('grid', { name: 'Bus', exact: true });
   await grid.getByRole('gridcell', { name: 'Bus 1', exact: true }).click();
+  // A scroll within a screen finds its rows there in the same frame, and moves no column.
+  const heads = () => grid.getByRole('columnheader').evaluateAll(heads => heads.map(head => head.getBoundingClientRect().width));
+  const widths = await heads();
+  const uncovered = await grid.evaluate(async node => {
+    let worst = 0;
+    for (let at = 0; at < 20; at++) {
+      node.scrollTop += node.clientHeight * 0.9;
+      const box = node.getBoundingClientRect(), rows = [...node.querySelectorAll('[role="row"][data-key]')].map(row => row.getBoundingClientRect());
+      worst = Math.max(worst, box.top + node.clientHeight - Math.max(...rows.map(row => row.bottom)));
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    }
+    return worst;
+  });
+  expect(uncovered).toBeLessThanOrEqual(1);
+  expect(await heads()).toEqual(widths);
   await grid.press('End');
   await expect(grid.getByRole('gridcell', { name: 'Bus 10000', exact: true })).toBeInViewport();
-  expect(await grid.getByRole('row').count()).toBeLessThan(70);
+  // Three screens of rows are drawn, and the header.
+  expect(await grid.getByRole('row').count()).toBeLessThan(100);
   await grid.press('Enter');
   await expect(page.getByLabel('Element name')).toHaveValue('Bus 10000');
   await expect(page.getByLabel('Element name')).toHaveAttribute('readonly', '');
@@ -885,7 +902,7 @@ test('state mappings survive changes of saved state', async ({ page }) => {
     await expect(page.getByLabel('Network view', { exact: true })).toHaveAttribute('data-ready', 'true');
     await expect(page.getByRole('alert')).toHaveCount(0);
     await showTable(page, 'State');
-    const cells = page.getByRole('gridcell', { name: choice === 'peak' ? '0.94' : '1.02', exact: true });
+    const cells = page.getByRole('gridcell', { name: choice === 'peak' ? '0.94000' : '1.02000', exact: true });
     await expect(cells).toHaveCount(2);
   }
   const color = await mappingMenu(page, 'Bus', 'Color');
