@@ -1,6 +1,7 @@
 <script lang="ts">
   import { referenced } from 'case';
   import MeasureChoices from 'mapping/MeasureChoices.svelte';
+  import { isStep } from 'run';
   import Icon from 'ui/Icon.svelte';
   import RangeFields from 'ui/RangeFields.svelte';
   import type { Monitor } from './monitor.svelte.js';
@@ -11,7 +12,7 @@
   let fixed = $derived(!!limits);
 </script>
 
-{#if axis === 'y' && y}
+{#if axis === 'y' && y && !isStep(y)}
   <fieldset class="c-options">
     <legend>Display</legend>
     <MeasureChoices output={y.output} unit={y.unit} value={basis} onchange={basis => monitor.select({ basis })} />

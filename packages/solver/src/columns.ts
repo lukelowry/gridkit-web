@@ -40,7 +40,13 @@ export class Columns {
   #wait() { this.#changed = new Promise(resolve => { this.#change = resolve; }); }
   /** Has everything `until` holds look again. */
   look() { this.#change(); this.#wait(); }
-  append(rows: Float64Array) { this.rows.append(rows); this.look(); }
+  append(rows: Float64Array) {
+    const { extent, width } = this.rows;
+    for (let i = 0, last = extent.rows ? extent.end : -Infinity; i < rows.length; last = rows[i]!, i += width + 1)
+      if (rows[i]! < last) throw new SolverError('output', 'The recording\'s times are not ordered.');
+    this.rows.append(rows);
+    this.look();
+  }
   end() { this.#ended = true; this.look(); }
 
   /** What `read` answers once it is not null, asked again whenever the run has more rows or has ended. */

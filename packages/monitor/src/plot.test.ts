@@ -1,19 +1,19 @@
 import { elementLabel, recordingName } from 'case';
 import fixture from 'formats/test/small.case.json';
 import type { Hit, Row, Sample } from 'latkit';
-import type { Quantity } from 'run';
+import { stepOutputs, stepsName, stepsTable, type Quantity } from 'run';
 import { loadTestLatkit } from 'solver/test/latkit.ts';
 import { beforeAll, expect, it } from 'vitest';
 import { testRuns } from '../test/run.js';
-import { colorRead, describe, elementAt, elementOf, groupAt, readingOf, readoutOf, rowOf, type Plot } from './plot.js';
+import { colorRead, describe, elementAt, elementOf, groupAt, readingOf, readoutOf, rowOf, stepped, titlesOf, type ElementPlot, type StepPlot } from './plot.js';
 
-let buses: Plot, branches: Plot, real: Quantity, ids: { bus: string; other: string; line: string };
+let buses: ElementPlot, branches: ElementPlot, real: Quantity, ids: { bus: string; other: string; line: string };
 beforeAll(async () => {
   await loadTestLatkit();
   const { simulation, document, start } = testRuns(fixture, [{ class: 'Branch', variables: ['p1'], ids: ['line-1'] },
     { class: 'Bus', variables: ['Vm'], ids: ['1'] }, { class: 'Bus', variables: ['Vr'], ids: ['2'] }]);
   const { quantities } = (await start(0)).run, named = (name: string) => quantities.find(({ output }) => output === name)!;
-  const plot = (y: Quantity): Plot => ({ x: null, y, color: null, basis: 'value', band: null, baseHz: 60, timeline: [0, 1] });
+  const plot = (y: Quantity): ElementPlot => ({ x: null, y, color: null, basis: 'value', band: null, baseHz: 60, timeline: [0, 1] });
   buses = plot(named('Vm')); branches = plot(named('p1')); real = named('Vr');
   const [bus, other] = document.ids('buses') as [string, string];
   ids = { bus, other, line: document.ids('devices')[0]! };
@@ -44,13 +44,13 @@ it('reads the sample under the pointer, and names an element hovered elsewhere',
   // An extreme over several frames shows its span, and no one row's color.
   expect(readoutOf(buses, bus, hit(on, { frames: 64 }))).toMatchObject({ at: '1.200 s (64 frames)', row: undefined });
   expect(readoutOf(buses, bus, hit(on, { frame: '9007199254740993' }))!.row).toBeUndefined();
-  const across: Plot = { ...buses, x: buses.y, basis: 'percent' };
+  const across: ElementPlot = { ...buses, x: buses.y, basis: 'percent' };
   expect(readoutOf(across, bus, hit(on, { across: 1.5 }))!.values).toEqual(['Vm 1.5 p.u.', 'Vm 0.72 %']);
 });
 
 it('reads a group’s bound or mean', () => {
   const group = { id: '["all","Bus"]', label: 'Bus', columns: Int32Array.of(0) };
-  const band: Plot = { ...buses, band: { table: 'groups', groups: [group], fields: { least: 'l', greatest: 'g', mean: 'm' } } }, on = row('groups', group.id);
+  const band: ElementPlot = { ...buses, band: { table: 'groups', groups: [group], fields: { least: 'l', greatest: 'g', mean: 'm' } } }, on = row('groups', group.id);
   expect(groupAt(band, on)).toBe(group);
   expect(['mean', 'least', 'greatest'].map(mark => readoutOf(band, null, hit(on, {}, mark))!.label)).toEqual(['Bus (mean)', 'Bus (minimum)', 'Bus (maximum)']);
   // An element has no line of its own there.
@@ -66,4 +66,21 @@ it('says what it draws, and which color no axis reads', () => {
     .toEqual([null, real, null, null]);
   expect(colorRead({ ...buses, color: buses.y, basis: 'change' })).toBe(buses.y);
   expect(readingOf(real, 1 / 3)).toBe('Vr 0.333333 p.u.');
+});
+
+it('titles each axis with what it shows, as it is measured', () => {
+  expect(titlesOf(buses)).toEqual({ x: 'Time (s)', y: 'Bus Vm (p.u.)' });
+  expect(titlesOf({ ...branches, x: branches.y, basis: 'percent' })).toEqual({ x: 'Branch p1 (p.u.)', y: 'Branch p1 (%)' });
+  expect(titlesOf({ ...buses, x: buses.y, y: null })).toEqual({ x: 'Bus Vm (p.u.)', y: 'Time (s)' });
+  // What the page derives is named whole.
+  expect(titlesOf({ ...buses, y: { ...buses.y!, output: 'busFrequency', unit: 'Hz' } }).y).toBe('Bus frequency (Hz)');
+});
+
+it('reads a value of IDA\'s steps under the pointer, and draws no element of the case', () => {
+  const steps: StepPlot = { x: null, y: stepOutputs[0]!, color: null, basis: 'value' }, on: Row = { data: stepsName, table: stepsTable, id: 'IDA' };
+  expect([stepped(steps), stepped(buses)]).toEqual([true, false]);
+  expect(describe(steps)).toBe('Step size plot (s), time in seconds');
+  expect(readoutOf(steps, null, hit(on, { value: 0.00075, at: 1.0105 }))).toEqual({ label: 'Step', values: ['0.00075 s'], at: '1.010 s', row: undefined });
+  // An element hovered elsewhere is no part of it, and neither is a row of the recording.
+  expect([readoutOf(steps, { collection: 'buses', id: ids.bus }, null), readoutOf(steps, null, hit(row('Bus', ids.bus), {}))]).toEqual([null, null]);
 });

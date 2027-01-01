@@ -23,9 +23,8 @@
 
 <input aria-label={label} value={value ?? ''} {placeholder} aria-invalid={!!error || undefined} aria-describedby={error ? key : undefined}
   oninput={({ currentTarget }) => check(currentTarget, false)} onchange={({ currentTarget }) => check(currentTarget, true)} />
-{#if error}<small id={key}>{error}</small>{/if}
+{#if error}<small class="c-error" id={key}>{error}</small>{/if}
 
 <style>
   input { flex: 1; min-width: 0; width: 100%; }
-  small { color: var(--color-error); }
 </style>

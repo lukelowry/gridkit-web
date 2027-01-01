@@ -36,6 +36,7 @@ const bearing = numeric('bearing', 'bearing', [0, 360], { unit: '°' });
 /** In multiples of the drawing's height. */
 const elevation = numeric('elevation', 'elevation', [0, 2], { signed: true });
 const width = numeric('width', 'width', [1, 6], { ...size, missing: () => 1 });
+const dash = direct('dash', 'dash', flag, false);
 const flow: NetworkProperty = { path: 'flow', title: 'comet speed', control: 'speed', range: [-60, 60], takes: moving, missing: () => 0 };
 const blend = numeric('blend', 'color change position', [0, 1], fraction);
 const blends = [numeric('blend.0', 'blend start', [0, 1], fraction), numeric('blend.1', 'blend end', [0, 1], fraction)];
@@ -61,7 +62,7 @@ export function propertiesOf(mark: Mark, styles: Styles, labelled: boolean): Net
   const { buses = {}, branches = {} } = styles;
   const shared = (style: Style) => style.glow ? [glow] : [], placed = labelled ? offsets : [];
   if (mark === 'buses') return [painted, radius, bearing, elevation, label, visibility, ...shared(buses), ...symbolic(buses) ? [symbol] : [], ...placed];
-  return [painted, width, flow, label, visibility, ...Array.isArray(branches.blend) ? blends : [blend],
+  return [painted, width, dash, flow, label, visibility, ...Array.isArray(branches.blend) ? blends : [blend],
     ...(branches.markers ?? []).flatMap(markerProperties), ...shared(branches), ...placed];
 }
 export const colorOf = painted, labelOf = label;

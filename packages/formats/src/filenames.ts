@@ -1,8 +1,8 @@
 /** The solver-file key that names each input. */
 export const inputs = { case: 'system_model_file', state: 'state_file', partition: 'partition_file' } as const;
 export type InputKind = keyof typeof inputs;
-/** The solver-file keys that name, lay out or compare what a run writes. A solver places its own. */
-export const outputs: ReadonlySet<string> = new Set(['output_file', 'output_format', 'output_delim', 'output_layout', 'reference_file', 'ida_output_file']);
+/** The solver-file keys that say what a run writes beside its `monitors`, where, how, and what it is compared with. A solver places its own. */
+export const outputs: ReadonlySet<string> = new Set(['output_file', 'output_format', 'output_delim', 'output_layout', 'reference_file', 'source', 'sampling', 'outputs']);
 type Kind = InputKind | 'solver';
 interface Named { readonly stem: string; readonly kind: Kind }
 

@@ -1,4 +1,4 @@
-import { tableOf, targetOfTable } from 'case';
+import { branchTable, tableOf, targetOfTable } from 'case';
 import { recordableOutputs, targetKey, type CaseDocument, type ElementRef } from 'formats';
 import { blocksOf, derivedOutput, derivedOutputs, type Block, type RecordedFields } from 'solver';
 
@@ -57,11 +57,16 @@ export interface Recordable {
   readonly output: string;
   readonly unit: string;
 }
-/** One that a run recorded. */
-export interface Quantity extends Recordable {
-  readonly table: RecordedTable;
+/** What a run recorded of one output, as a table of its recording holds it. */
+export interface RecordedColumns {
+  readonly table: Pick<RecordedTable, 'name' | 'ids' | 'series'>;
+  readonly output: string;
   /** The run's column for each row of `table`, or -1 where it records none. */
   readonly columns: Int32Array;
+}
+/** One that a run recorded. */
+export interface Quantity extends Recordable, RecordedColumns {
+  readonly table: RecordedTable;
   /** How many elements it records. */
   readonly count: number;
 }
@@ -114,6 +119,15 @@ export function quantitiesOf(document: CaseDocument, fields: RecordedFields): Qu
       indices.get(ids)!.forEach((index, i) => { columns[table.rows[index]!] = first + i; });
       return { ...outputOf(document, scope, output), table, columns, count: ids.length };
     });
+}
+
+/** The outputs recorded of every device that joins two buses, in the one table the network draws them from. One class alone has it already. */
+export function branchesOf(document: CaseDocument, quantities: readonly Quantity[]): RecordedColumns[] {
+  const name = branchTable(document), own = quantities.filter(({ scope }) => scope !== name && document.ends.has(scope));
+  const tables = [...new Set(own.map(({ table }) => table))];
+  const table = { name, ids: tables.flatMap(({ ids }) => ids), series: Float32Array.from(tables.flatMap(({ series }) => [...series])) };
+  return [...new Set(own.map(({ output }) => output))].map(output => ({ table, output, columns: Int32Array.from(tables.flatMap(each =>
+    [...own.find(quantity => quantity.table === each && quantity.output === output)?.columns ?? each.ids.map(() => -1)])) }));
 }
 
 /** Recorded output names by collection and model class. */

@@ -1,5 +1,5 @@
 import { loadTestLatkit } from '../test/latkit.js';
-import { Models, type SolverFile, type Timing } from 'formats';
+import { Models, type SolverFile } from 'formats';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import type { Engine, EngineEvent } from './engine.js';
 import { workerSolver, type RunUpdate } from './run.js';
@@ -30,11 +30,11 @@ it('runs a study, says how far it is, and reads back what it recorded', async ()
   const study = started(), report = await study.engine();
   expect(study.given).toEqual(['GridKit', { tmax: 1 }, ['a.case.msgpack']]);
   await expect(study.run.values(voltage, { at: 0 }, signal())).rejects.toMatchObject({ code: 'unavailable' });
-  report({ kind: 'fields', fields });
+  report({ kind: 'fields', source: 'model', fields });
   await ended(study, 'running');
   const second = study.run.values(voltage, { row: 1 }, signal());
-  report({ kind: 'rows', rows: Float64Array.of(0, 1.1) });
-  report({ kind: 'rows', rows: Float64Array.of(1, 0.7) });
+  report({ kind: 'rows', source: 'model', rows: Float64Array.of(0, 1.1) });
+  report({ kind: 'rows', source: 'model', rows: Float64Array.of(1, 0.7) });
   report({ kind: 'log', text: '[WARNING] Hygov: effective Hdam raised' });
   expect([...await second]).toEqual([0.7]);
   report({ kind: 'end' });
@@ -43,16 +43,16 @@ it('runs a study, says how far it is, and reads back what it recorded', async ()
   expect(study.last()!.fields).toEqual(fields);
   expect(await study.run.extent({ columns: voltage, basis: 'value', reference: { row: 0 }, magnitude: false, window: { from: 0, count: 2 } }, signal())).toEqual([0.7, 1.1]);
   expect(await (await study.run.log()).text()).toBe('[WARNING] Hygov: effective Hdam raised\n');
-  expect(await (await study.run.csv()).text()).toBe('t,Bus_1_Vm\n0.0000000000000000e+00,1.1000000000000001e+00\n1.0000000000000000e+00,6.9999999999999996e-01\n');
+  expect(await (await study.run.csv('model')).text()).toBe('t,Bus_1_Vm\n0.0000000000000000e+00,1.1000000000000001e+00\n1.0000000000000000e+00,6.9999999999999996e-01\n');
   await expect(study.run.values(Int32Array.of(1), { at: 0 }, signal())).rejects.toMatchObject({ code: 'invalid' });
 });
 
 it('fails a run that records nothing, or what cannot be trusted, and says what the engine says', async () => {
   const wide = [{ class: 'Bus', variables: ['Vm'], ids: Array.from({ length: 1 << 21 }, () => '') }], simulation = { code: 'simulation', message: 'Aborted(OOM)' };
   for (const [events, error] of [
-    [[{ kind: 'fields', fields: wide }], { code: 'output', message: 'Invalid recording width.' }],
-    [[{ kind: 'fields', fields }, { kind: 'end' }], { code: 'output', message: 'The simulation recorded no samples.' }],
-    [[{ kind: 'fields', fields }, { kind: 'rows', rows: Float64Array.of(1, 0, 0, 0) }], { code: 'output', message: 'The recording\'s times are not ordered.' }],
+    [[{ kind: 'fields', source: 'model', fields: wide }], { code: 'output', message: 'Invalid recording width.' }],
+    [[{ kind: 'fields', source: 'model', fields }, { kind: 'end' }], { code: 'output', message: 'The simulation recorded no samples.' }],
+    [[{ kind: 'fields', source: 'model', fields }, { kind: 'rows', source: 'model', rows: Float64Array.of(1, 0, 0, 0) }], { code: 'output', message: 'The recording\'s times are not ordered.' }],
     [[{ kind: 'end', error: simulation }], simulation],
   ] as [EngineEvent[], object][]) {
     const study = started(), report = await study.engine();
@@ -63,27 +63,25 @@ it('fails a run that records nothing, or what cannot be trusted, and says what t
   }
 });
 
-it('says what GridKit timed, and gives IDA\'s diagnostics as written and as columns once it has written them', async () => {
-  const study = started(), report = await study.engine(), timing = { completed: true, elapsed_seconds: 0.5 } as Timing;
-  const file = { completed: true, segment_count: 1, segments: [{ segment_index: 0, steps: [{ step_end_time: 0.5 }, { step_end_time: 1 }] }] };
-  for (const read of [study.run.ida(), study.run.diagnostics()]) await expect(read).rejects.toMatchObject({ code: 'unavailable', message: 'No IDA diagnostics are written.' });
-  report({ kind: 'fields', fields });
-  report({ kind: 'rows', rows: Float64Array.of(0, 1) });
-  report({ kind: 'timing', timing });
-  report({ kind: 'ida', file: new Blob([JSON.stringify(file)]) });
+it('keeps what IDA says apart from the recording, back in time too, and gives it as columns and as CSV', async () => {
+  const study = started(), report = await study.engine(), rows = Float64Array.of(0, 0, 0, 1.5, 2, 1.5, 1, 0, 0);
+  for (const read of [study.run.solverOutput(), study.run.csv('solver')]) await expect(read).rejects.toMatchObject({ code: 'unavailable' });
+  report({ kind: 'fields', source: 'model', fields });
+  report({ kind: 'fields', source: 'solver', fields: [{ class: 'Ida', variables: ['call', 'step'], ids: ['0'] }] });
+  report({ kind: 'rows', source: 'solver', rows: rows.slice(0, 6) });
+  report({ kind: 'rows', source: 'model', rows: Float64Array.of(0, 1) });
+  // IDA steps past an event, then starts again at it.
+  report({ kind: 'rows', source: 'solver', rows: rows.slice(6) });
   report({ kind: 'end' });
   await ended(study, 'completed');
-  expect(study.said.map(({ state, timing, ida }) => [state, !!timing, ida]))
-    .toEqual([['running', false, false], ['running', false, false], ['running', true, false], ['running', true, true], ['completed', true, true]]);
-  expect(study.last()!.timing).toEqual(timing);
-  expect(JSON.parse(await (await study.run.ida()).text())).toEqual(file);
-  // Its steps leave the worker with each answer, so each reads the file anew.
-  for (const _ of [0, 1]) expect(await study.run.diagnostics()).toEqual({ completed: true, segments: [{ segment_index: 0 }], steps: { step_end_time: Float64Array.of(0.5, 1) } });
+  expect(study.said.map(({ state, rows, solved }) => [state, rows, solved])).toEqual([['running', 0, false], ['running', 0, true], ['running', 1, true], ['completed', 1, true]]);
+  for (const _ of [0, 1]) expect(await study.run.solverOutput()).toEqual({ t: Float64Array.of(0, 1.5, 1), call: Float64Array.of(0, 2, 0), step: Float64Array.of(0, 1.5, 0) });
+  expect((await (await study.run.csv('solver')).text()).split('\n')[0]).toBe('t,Ida_0_call,Ida_0_step');
 });
 
 it('stops a run that would record more than fits before its first row', async () => {
   const study = started({ solver: { tmax: 10, dt_monitor: 1 }, open: async () => memoryStorage(100) }), report = await study.engine();
-  report({ kind: 'fields', fields });
+  report({ kind: 'fields', source: 'model', fields });
   await ended(study, 'failed');
   expect(study.last()).toMatchObject({ rows: 0, error: { code: 'storage', message: 'Recording exceeds session memory. Record fewer signals or shorten the run.' } });
   expect(study.stop).toHaveBeenCalled();
@@ -91,10 +89,10 @@ it('stops a run that would record more than fits before its first row', async ()
 
 it('stops a run at once and keeps what it recorded, and hears nothing of the engine after', async () => {
   const study = started(), report = await study.engine();
-  report({ kind: 'fields', fields });
-  report({ kind: 'rows', rows: Float64Array.of(0, 1) });
+  report({ kind: 'fields', source: 'model', fields });
+  report({ kind: 'rows', source: 'model', rows: Float64Array.of(0, 1) });
   await study.run.stop();
-  report({ kind: 'rows', rows: Float64Array.of(1, 2) });
+  report({ kind: 'rows', source: 'model', rows: Float64Array.of(1, 2) });
   expect(study.stop).toHaveBeenCalledOnce();
   expect(study.last()).toMatchObject({ state: 'cancelled', rows: 1 });
   expect([...await study.run.values(voltage, { at: 5 }, signal()), ...await study.run.values(voltage, { row: 5 }, signal())]).toEqual([1, NaN]);

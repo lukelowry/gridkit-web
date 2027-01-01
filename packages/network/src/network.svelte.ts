@@ -9,7 +9,7 @@ import { draw, type Beside, type Drawing } from './drawing.js';
 import { onEarth, type NetworkPreferences } from './fields.js';
 import { geographyOptions, type MapStyle } from './geography.js';
 import { drawnBy, inherited, readable, signalsBy, stated, type Mappings, type Recorded } from './mappings.js';
-import { markNames, marks, marksOf, type Mark } from './marks.js';
+import { markNames, marks, marksOf, tableOfMark, targetsOf, type Mark } from './marks.js';
 import { membershipOf, partitioned } from './partition.js';
 import { labelOf, propertiesOf, type NetworkProperty } from './properties.js';
 import type { NetworkSite } from './site.js';
@@ -46,7 +46,7 @@ export class Network {
   readonly #signals = $derived.by(() => signalsBy(this.opened.document, this.input.state(), this.input.partition()));
   get #mapped() { return { own: this.#own, signals: this.#signals, settings: this.input.preferences.value }; }
   /** The palettes and the ground its mappings are drawn in. */
-  readonly look = $derived.by(() => networkLook(this.input.preferences.value, this.input.appearance, this.#site));
+  readonly look = $derived.by(() => networkLook(this.input.preferences.value, this.input.appearance, this.#site, this.#spread));
   /** The map under the case, or none. */
   readonly map = $derived.by(() => this.#earth ? geographyOptions(this.input.site().geography, this.input.preferences.value.geography).style : undefined);
   /** What draws while `recorded`, by mark and property. */
@@ -55,20 +55,20 @@ export class Network {
     return markNames.flatMap(mark => {
       const labelled = drawnBy(mapped, mark, labelOf, recorded).length > 0;
       return propertiesOf(mark, mapped.settings.styles, labelled).flatMap(property => drawnBy(mapped, mark, property, recorded))
-        .flatMap(reading => reading ? [{ target: marks[mark].target, reading }] : []);
+        .flatMap(reading => reading ? [{ mark, reading }] : []);
     });
   }
 
   /** What it reads of a run, once one is drawn. */
-  readonly sampled = $derived.by((): readonly SampledField[] => this.#drawn(() => true).flatMap(({ target, reading }) => {
+  readonly sampled = $derived.by((): readonly SampledField[] => this.#drawn(() => true).flatMap(({ mark, reading }) => {
     const field = sampledName(reading.field);
-    return field === null ? [] : [{ ...target, field }];
+    return field === null ? [] : [{ table: tableOfMark(this.opened.document, mark), field }];
   }));
   /** What a run has to record for its own mappings. The voltage its buses are colored by otherwise is recorded unless the solver file leaves it out. */
   readonly wanted = $derived.by((): readonly WantedOutput[] => markNames.flatMap(mark => [...new Set(Object.values(this.#own[mark] ?? {}).flatMap(mapping => {
     const name = sampledName(fieldOfMapping(mapping) ?? '');
     return name === null ? [] : [monitorOf(measureOf(name).output)];
-  }))].map(output => ({ ...marks[mark].target, output }))));
+  }))].flatMap(output => targetsOf(this.opened.document, mark).map(target => ({ ...target, output })))));
   /** Whether any of its own mappings reads the state. */
   readonly usesState = $derived.by(() => markNames.some(mark => Object.values(this.#own[mark] ?? {}).some(mapping => 'field' in mapping && stated(mapping))));
 
@@ -100,18 +100,22 @@ export class Network {
   }
 
   readonly #values = $derived.by((): Readonly<Record<Mark, SignalValues>> => {
-    const { opened } = this, state = this.input.state(), run = this.input.run(), { baseHz } = opened.document.details;
+    const { opened } = this, { document } = opened, state = this.input.state(), run = this.input.run(), { baseHz } = document.details;
     const of = (mark: Mark): SignalValues => {
-      const { target } = marks[mark], recorded = (field: string) => sampledName(field) !== null;
+      const table = tableOfMark(document, mark), recorded = (field: string) => sampledName(field) !== null;
       const values: SignalValues = {
         baseHz,
-        extent: async (of, signal) => recorded(of.field) ? run ? run.extent(target, of, signal) : null
-          : opened.extent(target, of.field, { state, magnitude: of.magnitude }, signal),
+        extent: async (of, signal) => {
+          if (recorded(of.field)) return run ? run.extent(table, of, signal) : null;
+          const each = await Promise.all(targetsOf(document, mark).map(target => opened.extent(target, of.field, { state, magnitude: of.magnitude }, signal)));
+          const bounds = each.flatMap(extent => extent ?? []);
+          return bounds.length ? [Math.min(...bounds), Math.max(...bounds)] : null;
+        },
         watch(of, signal, update, failed) {
-          if (recorded(of.field)) run?.watch(target, of, signal, update, failed);
+          if (recorded(of.field)) run?.watch(table, of, signal, update, failed);
           else values.extent(of, signal).then(extent => { if (!signal.aborted) update(extent); }, cause => { if (!signal.aborted) failed(cause); });
         },
-        examples: (field, signal) => opened.examples(target, field, state, signal),
+        examples: (field, signal) => opened.examples(marks[mark].target, field, state, signal),
       };
       return values;
     };

@@ -2,6 +2,7 @@ import type { OpenCase, OpenState } from 'case';
 import { openTestCase } from 'case/test/case.ts';
 import { targetKey, type Partition } from 'formats';
 import { packedFile } from 'formats/test/files.ts';
+import fixture from 'formats/test/small.case.json';
 import { Tiles } from 'latkit';
 import { Appearance, appearanceFields, createPreferences, type Values } from 'preferences';
 import { rendererFields } from 'renderer';
@@ -13,6 +14,10 @@ import { siteSettings, type NetworkSite } from '../src/site.js';
 
 const { signal } = new AbortController(), fields = { ...appearanceFields, ...rendererFields, ...networkFields };
 export type Settings = Partial<Values<typeof fields>>;
+
+const [line] = fixture.devices;
+/** The small case with a DC line beside its branch, which has parameters of its own. */
+export const withDc = { ...fixture, devices: [{ ...line, id: 'dc-1', class: 'Vhvdc1', params: { SETVL: 500 } }, ...fixture.devices] };
 
 /** The page's tokens in each theme, by the role the network gives them. */
 export const palettes: Readonly<Record<'light' | 'dark', Readonly<Record<string, string>>>> = {

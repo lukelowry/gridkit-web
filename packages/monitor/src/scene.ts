@@ -3,9 +3,10 @@ import { coordinate, field, type Colormap, type Expr, type Lines, type Mark, typ
 import { curvedPalette, drawn, extentOf, type Curve, type Look } from 'mapping';
 import type { Appearance } from 'preferences';
 import { controlsOf, focusOf, mergeTheme, resolveControls, type RendererSettings } from 'renderer';
+import { stepsName, stepsTable } from 'run';
 import { frequencyOffset, type TimeRange } from 'solver';
 import type { MonitorOptions } from './options.js';
-import { tableOfPlot, type Plot } from './plot.js';
+import { stepped, tableOfPlot, titlesOf, type Plot } from './plot.js';
 import { colorMapping, colorScale, type Scale } from './trace.js';
 
 /** The page's tokens a plot draws in, by what each colors. */
@@ -27,13 +28,12 @@ export function plotScene(plot: Plot | null, options: MonitorOptions, { settings
   const { theme: base, motion } = appearance, palette = appearance.colors(plotTokens), minimum = appearance.contrast === 'high' ? 7 : 4.5;
   const theme = mergeTheme({ base, background: palette.background, grid: { color: palette.grid }, padding: 2,
     focus: focusOf(settings, palette), text: { color: palette.ticks, ...typography }, plot: { playhead: palette.text } }, options.theme ?? {});
-  const controls = controlsOf(settings, motion), { ahead, grid } = options;
+  const controls = controlsOf(settings, motion), { ahead, grid } = options, titles = plot && titlesOf(plot);
   return {
     ease: 0, theme: { ...theme, contrast: Math.max(minimum, theme.contrast ?? minimum) },
-    // The dock names what the plot shows; latkit draws no title of its own.
     space: { plot: { ahead,
-      x: { ...plot?.x && { minSpan: leastSpan({ output: plot.x.output, basis: 'value' }) }, ...options.x, label: null, grid },
-      y: { ...plot?.y && { minSpan: leastSpan({ output: plot.y.output, basis: plot.basis }) }, ...options.y, label: null, grid } } },
+      x: { ...plot?.x && { minSpan: leastSpan({ output: plot.x.output, basis: 'value' }) }, ...options.x, label: titles?.x ?? null, grid },
+      y: { ...plot?.y && !stepped(plot) && { minSpan: leastSpan({ output: plot.y.output, basis: plot.basis }) }, ...options.y, label: titles?.y ?? null, grid } } },
     marks: plot ? marksOf(plot, options, { palettes, first: palette.trace, thick: appearance.contrast === 'high' }) : [],
     // A click or playhead drag picks time. Other drags pan by default.
     controls: resolveControls({ ...controls, gestures: { ...controls.gestures, 'shift+primary': 'zoomBox' } }, options.controls, motion === 'reduce'),
@@ -41,8 +41,10 @@ export function plotScene(plot: Plot | null, options: MonitorOptions, { settings
 }
 
 function marksOf(plot: Plot, options: MonitorOptions, { palettes, first, thick }: { palettes: PlotLook['palettes']; first: string; thick: boolean }): Mark[] {
-  const { x, y, basis, band, baseHz } = plot, { interpolation, glow } = options, lines = [recordingName, tableOfPlot(plot)] as const;
-  const stroke = { width: thick ? Math.max(2.5, options.width) : options.width, ...glow && { glow } };
+  const { interpolation, glow } = options, stroke = { width: thick ? Math.max(2.5, options.width) : options.width, ...glow && { glow } };
+  // IDA's steps are one line: each value holds from where its step starts until the next does.
+  if (stepped(plot)) return [{ lines: [stepsName, stepsTable], trace: field(plot.y.column), interpolation: 'stepAfter', color: first, ...stroke } satisfies Lines];
+  const { x, y, basis, band, baseHz } = plot, lines = [recordingName, tableOfPlot(plot)] as const;
   const offset = y && basis === 'value' ? frequencyOffset(y.output, baseHz) : 0;
   const scale = colorScale(plot, options.colorBy), mapping = colorMapping(scale, options, first);
   const map = drawn(mapping.palette, { ...palettes, dark: false });

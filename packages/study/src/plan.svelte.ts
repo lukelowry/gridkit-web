@@ -19,6 +19,7 @@ interface MonitorGroup { readonly scope: string; readonly signals: readonly Moni
 
 /** What the next run records: what its solver file says or the defaults, and what is mapped. */
 export class MonitorPlan {
+  /** `mapped` is the outputs that mappings read. */
   constructor(private readonly study: StudyEditor, private readonly mapped: () => readonly WantedOutput[]) {}
 
   readonly #monitors = $derived.by(() => this.study.value.monitors);
@@ -39,6 +40,7 @@ export class MonitorPlan {
   });
   readonly bytes = $derived.by(() => this.issue ? null : recordingBytes(this.study.value, this.#classes.columns));
 
+  /** The signals it can record, by class. */
   readonly groups = $derived.by((): readonly MonitorGroup[] => this.#classes.groups.flatMap(({ scope, variables }) => {
     if (!variables.length) return [];
     // A run records both frequencies with every bus angle.

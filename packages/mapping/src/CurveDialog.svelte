@@ -263,7 +263,7 @@
       {/if}
     </div>
   </div>
-  {#if issue}<span class="issue" role="alert">{issue}</span>{/if}
+  {#if issue}<span class="c-error" role="alert">{issue}</span>{/if}
 </Dialog>
 
 <style>
@@ -301,7 +301,7 @@
     color: var(--color-surface-1); background: var(--color-text-1);
   }
   .readout.below { transform: translate(var(--offset), calc(100% + var(--spacing-md))); }
-  .issue { padding: 0 var(--spacing-md) var(--spacing-sm); }
+  .c-error { padding: 0 var(--spacing-md) var(--spacing-sm); }
   label { display: flex; align-items: center; gap: var(--spacing-sm); font: var(--type-compact); }
   .c-field { width: 9rem; }
   @media (pointer: coarse) {

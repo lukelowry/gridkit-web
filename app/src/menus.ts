@@ -79,8 +79,8 @@ export function elementMenu(workspace: Workspace, session: CaseSession, ref: Ele
 }
 
 /** What a run made, as its commands name each. */
-const kept = { results: 'results', log: 'log', ida: 'IDA diagnostics' } as const;
-/** What can be kept of the run shown: what it recorded, its log, IDA's diagnostics where it wrote any, and the solver file it was given, to keep beside the case. */
+const kept = { results: 'results', solver: 'solver output', log: 'log' } as const;
+/** What can be kept of the run shown: what it recorded, what IDA said of its solve, its log, and the solver file it was given, to keep beside the case. */
 export function runDownloads({ simulation: { run }, ran }: CaseSession, { download }: Workspace): Command[] {
   if (!run || !ran) return [];
   const partial = run.status.state !== 'completed', saved = ran.solverFile();

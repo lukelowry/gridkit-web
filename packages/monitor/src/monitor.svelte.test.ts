@@ -1,15 +1,17 @@
 import { targetKey } from 'formats';
 import { Appearance, appearanceFields, createPreferences } from 'preferences';
 import { rendererFields } from 'renderer';
-import type { Recordable, RunSession } from 'run';
+import { isStep, stepOutputs, stepsName, stepsTable, type Recordable, type RunSession } from 'run';
 import type { RecordedFields } from 'solver';
 import { loadTestLatkit } from 'solver/test/latkit.ts';
+import { solve } from 'solver/test/solver.ts';
 import { flushSync } from 'svelte';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import ieee39 from '../../../library/cases/IEEE39/IEEE39.case.json';
 import { testRuns } from '../test/run.js';
 import { Monitor } from './monitor.svelte.js';
 import { monitorFields, type MonitorSettings } from './options.js';
+import type { ElementPlot } from './plot.js';
 import { usual } from './trace.js';
 
 beforeAll(loadTestLatkit);
@@ -17,6 +19,7 @@ const bus: RecordedFields = [{ class: 'Bus', variables: ['Va', 'Vm'], ids: ['1',
 const closing: (() => void)[] = [];
 afterEach(() => { for (const close of closing.splice(0)) close(); });
 
+/** A case's monitor. */
 function monitored({ source = ieee39 as unknown, fields = bus, site = {} as MonitorSettings, keys = usual, monitored = ['Va', 'Vm', 'busFrequency', 'frequencyDeviation'] } = {}) {
   const runs = testRuns(source, fields), { simulation } = runs;
   const preferences = createPreferences({ ...monitorFields, ...rendererFields, ...appearanceFields }, { getItem: () => null, setItem() {} }, () => ({ plot: site }));
@@ -27,6 +30,10 @@ function monitored({ source = ieee39 as unknown, fields = bus, site = {} as Moni
   closing.push(() => { monitor.close(); simulation.close(); });
   return { ...runs, monitor, preferences, named: (output: string) => monitor.quantities.find(quantity => quantity.output === output)! };
 }
+/** What it can plot of the case's elements. */
+const ofCase = (monitor: Monitor) => monitor.outputs.filter(output => !isStep(output)).map(({ output }) => output);
+/** What it draws of the case's elements. */
+const drawn = (monitor: Monitor) => monitor.plot as ElementPlot;
 /** Waits for what is asked of it to be drawn. */
 const settled = (monitor: Monitor) => vi.waitFor(() => { flushSync(); expect([monitor.pending, !!monitor.plot]).toEqual([false, true]); });
 const at = (run: RunSession, time: number) => vi.waitFor(() => { flushSync(); expect(run.clock.time).toBe(time); });
@@ -117,9 +124,9 @@ it('draws a grouped overview that follows playback, and lines again for a color'
   await settled(monitor);
   monitor.configure({ display: 'range', groupBy: 'class' });
   flushSync();
-  expect([monitor.pending, monitor.plot!.band]).toEqual([true, null]);
+  expect([monitor.pending, drawn(monitor).band]).toEqual([true, null]);
   await settled(monitor);
-  expect(monitor.plot!.band!.groups.map(({ label, columns }) => [label, [...columns]])).toEqual([['Bus', [2, 3]]]);
+  expect(drawn(monitor).band!.groups.map(({ label, columns }) => [label, [...columns]])).toEqual([['Bus', [2, 3]]]);
   expect(monitor.camera).toMatchObject({ x: [run.clock.time - 5, run.clock.time], follow: 'trail' });
   const { plot } = monitor;
   monitor.configure({ width: 4 });
@@ -127,10 +134,10 @@ it('draws a grouped overview that follows playback, and lines again for a color'
   expect(monitor.plot).toBe(plot);
   monitor.select({ color: named('Va') });
   await settled(monitor);
-  expect([monitor.plot!.band, monitor.display.canGroup]).toEqual([null, false]);
+  expect([drawn(monitor).band, monitor.display.canGroup]).toEqual([null, false]);
   monitor.select({ color: null });
   await settled(monitor);
-  expect(monitor.plot!.band).not.toBeNull();
+  expect(drawn(monitor).band).not.toBeNull();
 });
 
 it('draws many series by their range unless told otherwise, one band for both frequencies', async () => {
@@ -138,7 +145,7 @@ it('draws many series by their range unless told otherwise, one band for both fr
   const { monitor, named, start } = monitored({ source: { ...ieee39, buses, devices: [], signals: [] }, fields: [{ class: 'Bus', variables: ['Va', 'Vm'], ids: buses.map(({ number }) => String(number)) }] });
   await start(0, 1);
   await settled(monitor);
-  expect(monitor.plot!.band!.groups[0]!.columns).toHaveLength(1025);
+  expect(drawn(monitor).band!.groups[0]!.columns).toHaveLength(1025);
   monitor.select({ y: named('frequencyDeviation') });
   await settled(monitor);
   monitor.select({ y: named('busFrequency') });
@@ -146,7 +153,7 @@ it('draws many series by their range unless told otherwise, one band for both fr
   expect([monitor.pending, monitor.plot!.y]).toEqual([false, named('busFrequency')]);
   monitor.configure({ display: 'lines' });
   await settled(monitor);
-  expect([monitor.plot!.band, monitor.plot!.y!.count]).toEqual([null, 1025]);
+  expect([drawn(monitor).band, drawn(monitor).y!.count]).toEqual([null, 1025]);
 });
 
 it('keeps its trace by name from run to run', async () => {
@@ -183,8 +190,8 @@ it('opens again a recording that failed', async () => {
 it('takes a choice of what is monitored before a run records it, and draws nothing in its place', async () => {
   const { monitor, start } = monitored({ monitored: ['Va', 'Vm', 'Vr', 'busFrequency'] }), output = (name: string): Recordable => monitor.outputs.find(each => each.output === name && each.scope === 'Bus')!;
   expect([monitor.trace.y, monitor.wanted]).toEqual([output('Vm'), []]);
-  // Nothing is there but what is monitored, and none of it waits for another run while there is none.
-  expect(monitor.outputs.map(({ output }) => output)).toEqual(['Va', 'Vm', 'Vr', 'busFrequency']);
+  // Nothing of the case is there but what is monitored, and none of it waits for another run while there is none.
+  expect(ofCase(monitor)).toEqual(['Va', 'Vm', 'Vr', 'busFrequency']);
   expect(monitor.outputs.some(each => monitor.later(each))).toBe(false);
   monitor.select({ x: output('busFrequency') });
   monitor.select({ color: output('Vr') });
@@ -209,11 +216,52 @@ it('takes a choice of what is monitored before a run records it, and draws nothi
 
 it('plots what the run shown recorded though it is no longer monitored, and nothing while nothing is', async () => {
   const { monitor, named, start } = monitored({ monitored: [] });
-  expect([monitor.outputs, monitor.trace.y]).toEqual([[], null]);
+  expect([ofCase(monitor), monitor.trace.y]).toEqual([[], null]);
   await start(0, 1);
   await settled(monitor);
-  expect(monitor.outputs.map(({ output }) => output)).toEqual(['Va', 'Vm', 'busFrequency', 'frequencyDeviation']);
+  expect(ofCase(monitor)).toEqual(['Va', 'Vm', 'busFrequency', 'frequencyDeviation']);
   expect(monitor.plot!.y).toBe(named('Vm'));
+});
+
+/** A solve of two steps. */
+const taken = [{ call: 0 }, { call: 2, t: 0.5, step: 0.5, order: 1 }, { call: 2, t: 1, step: 0.5, order: 2 }];
+
+it('offers IDA\'s steps of every run, and draws one once the run has ended', async () => {
+  const { monitor, named, start } = monitored(), [size, order] = stepOutputs as readonly Recordable[] as [Recordable, Recordable];
+  expect(monitor.outputs.slice(-stepOutputs.length)).toEqual(stepOutputs);
+  monitor.select({ y: size });
+  expect([monitor.trace.y, monitor.keys.y]).toEqual([size, size.key]);
+
+  // Time goes on while the run does: IDA's steps are no part of the recording.
+  const { run, engine } = await start(0, 1);
+  await at(run, 1);
+  expect([monitor.plot, monitor.pending, monitor.later(size)]).toEqual([null, true, false]);
+  solve(engine, ...taken);
+  engine.hear({ kind: 'end' });
+  await settled(monitor);
+  expect(monitor.plot).toEqual({ x: null, y: size, color: null, basis: 'value' });
+  expect(monitor.scene().marks).toMatchObject([{ lines: [stepsName, stepsTable], interpolation: 'stepAfter' }]);
+  expect([monitor.camera, monitor.display.canGroup, run.steps!.get(stepsTable, 'IDA', 'order', { at: 0.75 })]).toEqual([{ x: [0, 10], y: null }, false, 2]);
+
+  // It is measured as itself alone, against time alone, and another is drawn at once.
+  monitor.select({ basis: 'change' });
+  monitor.select({ x: named('Va') });
+  expect([monitor.trace.basis, monitor.trace.x]).toEqual(['value', null]);
+  monitor.select({ y: order });
+  flushSync();
+  expect([monitor.plot!.y, monitor.pending]).toEqual([order, false]);
+  monitor.select({ y: named('Vm') });
+  await settled(monitor);
+  expect(monitor.plot!.y).toBe(named('Vm'));
+});
+
+it('waits for no steps of a run that ended before IDA started', async () => {
+  const [size] = stepOutputs as readonly Recordable[] as [Recordable], { monitor, start } = monitored({ keys: { ...usual, y: size.key } });
+  const { run, engine } = await start(0, 1);
+  expect(monitor.pending).toBe(true);
+  engine.hear({ kind: 'end' });
+  await vi.waitFor(() => expect(run.busy).toBe(false));
+  expect([monitor.plot, monitor.pending, run.steps]).toEqual([null, false, undefined]);
 });
 
 it('edits its colors as a mapping, whose values stay the same while they would answer the same', async () => {

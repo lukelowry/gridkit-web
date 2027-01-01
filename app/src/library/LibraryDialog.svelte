@@ -128,9 +128,9 @@
         </div>
         <span class="sr-only" role="status">{#if catalog && !cases?.reading}{shown.length} {shown.length === 1 ? 'case' : 'cases'}{/if}</span>
         {#if !catalog}
-          <p class="library__state" role="status">{library.status === 'unreachable' || cases?.error ? '' : 'Loading…'}</p>
+          <p class="c-empty" role="status">{library.status === 'unreachable' || cases?.error ? '' : 'Loading…'}</p>
         {:else if !shown.length}
-          <p class="library__state">{words.length ? 'No matching cases' : 'No cases here'}</p>
+          <p class="c-empty">{words.length ? 'No matching cases' : 'No cases here'}</p>
         {:else}
           {#key current.label}
             {#key query}<LibraryList bind:this={list} {groups} {opening} onchoose={browseCase} />{/key}
@@ -164,5 +164,5 @@
   .library__filters > :global(.popover-anchor) { flex: 2 1 8rem; }
   .library__filters > :global(.search-field) { flex: 3 1 11rem; }
   .library__progress { margin-inline-start: var(--spacing-lg); color: var(--color-text-3); font: var(--type-caption); font-variant-numeric: tabular-nums; }
-  .library__state { margin: var(--spacing-sm); color: var(--color-text-2); font: var(--type-compact); overflow-wrap: anywhere; }
+  .c-empty { margin: var(--spacing-sm); }
 </style>

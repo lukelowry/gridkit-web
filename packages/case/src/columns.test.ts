@@ -35,6 +35,10 @@ it('keys rows by element identity and leaves unresolved connections unwired', ()
   expect(refOf({ table: 'Signal', id: signal!.ref.id })).toEqual(signal!.ref);
   const future = document.rows('devices')[1]!.ref;
   expect(rowsOf(document, future)).toEqual([{ data: 'case', table: 'FutureDevice', ids: [future.id] }]);
+  // Beside another class that joins two buses, the network draws both from one table.
+  const mixed = testDocument({ ...fixture, devices: [fixture.devices[0], { ...fixture.devices[0], id: 'dc-1', class: 'Vhvdc1' }] });
+  expect(mixed.rows('devices').flatMap(({ ref }) => rowsOf(mixed, ref).map(({ table }) => table))).toEqual(['branches', 'branches']);
+  expect(rowsOf(document, line!.ref)).toMatchObject([{ table: 'Branch' }]);
   const ambiguous = testDocument({ ...fixture, buses: [fixture.buses[0]!, ...fixture.buses] }), unresolved = project(ambiguous);
   expect(unresolved.get('Branch', ambiguous.rows('devices')[0]!.ref.id, 'ports.bus1')).toBeNull();
   data.destroy(); unresolved.destroy();
@@ -65,13 +69,20 @@ it('resolves device signal ports, and a branch end the case leaves out as none',
 it('gives what the page holds without a row, and names the rest', () => {
   const document = testDocument(fixture), all = (table: string, names: string[]) => caseColumns(document, table, names, 0);
   const place = ['placement.geographic.longitude', 'placement.geographic.latitude'], ends = ['ports.bus1', 'ports.bus2'];
-  for (const [table, names] of [['Bus', [...place, 'number', 'name', 'params.kv']], ['Branch', ends]] as const) {
+  for (const [table, names] of [['Bus', [...place, 'number', 'name', 'class', 'params.kv']], ['Branch', [...ends, 'class']]] as const) {
     const { ids, fields, missing } = heldColumns(document, table, names, 0);
     expect({ ids, fields }).toEqual(all(table, [...names]));
     expect(missing).toEqual([]);
   }
   expect(heldColumns(document, 'Bus', ['number', 'displayLabel'], 0)).toMatchObject({ missing: ['displayLabel'], fields: { number: new Float64Array([1, 2]) } });
   expect(heldColumns(document, 'FutureDevice', ['params.gain'], 0).missing).toEqual(['params.gain']);
+});
+
+it('says which buses have a device of a class, at them or between them', () => {
+  const generator = (id: string, bus: number) => ({ class: 'Genrou', id, ports: { bus }, params: {} }), names = ['devices.Genrou', 'devices.Branch', 'devices.Gensal'];
+  const document = testDocument({ ...fixture, devices: [fixture.devices[0], generator('a', 2), generator('b', 2), generator('lost', 9)] }, testModels);
+  expect(heldColumns(document, 'Bus', names, 0)).toMatchObject({ missing: [], fields: {
+    'devices.Genrou': Uint8Array.of(0, 1), 'devices.Branch': Uint8Array.of(1, 1), 'devices.Gensal': Uint8Array.of(0, 0) } });
 });
 
 it('joins a state to the case by element, with nothing for one it leaves out', async () => {

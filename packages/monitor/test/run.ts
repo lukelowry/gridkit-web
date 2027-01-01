@@ -16,7 +16,7 @@ export function testRuns(source: unknown, fields: RecordedFields, request: { rea
     async start(...times: number[]): Promise<{ run: RunSession; engine: TestRun; record(...times: number[]): void }> {
       const run = simulation.start({ document, name: 'Case', events: [], duration: 10, offline: [], prepare: async () => ({ solver: {}, files: {} }), ...request })!;
       const own = await engine(count++), record = (...times: number[]) => rows(own, fields, times, (column, time) => column + 1 + time);
-      own.hear({ kind: 'fields', fields });
+      own.hear({ kind: 'fields', source: 'model', fields });
       if (times.length) {
         record(...times);
         await vi.waitFor(() => { if (!run.recorded) throw new Error('Nothing is recorded.'); });

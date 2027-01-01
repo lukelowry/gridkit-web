@@ -51,7 +51,7 @@
   fieldset { position: relative; grid-template-columns: var(--event-columns); gap: var(--spacing-xs) var(--spacing-compact); }
   .target { min-width: 0; }
   fieldset > .remove { grid-area: 1 / 4; }
-  .remove { color: var(--color-text-3); }
+  .remove { align-self: center; color: var(--color-text-3); }
   .remove + .c-field { grid-column-start: 2; }
   .c-field > label { color: var(--color-text-3); }
   @container settings (max-width: 20rem) {

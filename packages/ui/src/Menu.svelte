@@ -9,8 +9,8 @@
   import { mark } from './marks.js';
   /** Where a menu opens. */
   type Anchor =
-    /** Under the trigger it renders. */
-    | { trigger: Snippet<[string, boolean]>; align?: 'start' | 'end' }
+    /** Under the trigger it renders, or at its side. */
+    | { trigger: Snippet<[string, boolean]>; align?: 'start' | 'end' | 'side' }
     /** As the side bar its trigger pops out: from under the header to the foot of the page, over the workspace. */
     | { trigger: Snippet<[string, boolean]>; sidebar: true }
     /** At a point, as a context menu. */

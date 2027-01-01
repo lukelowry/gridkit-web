@@ -8,7 +8,7 @@
   import { errorMessage, getNotices } from 'ui';
   import type { Viewport } from './camera.svelte.js';
   import type { Monitor } from './monitor.svelte.js';
-  import { colorRead, describe, elementAt, elementOf, readingOf, readoutOf, rowOf } from './plot.js';
+  import { colorRead, describe, elementAt, elementOf, readingOf, readoutOf, rowOf, stepped } from './plot.js';
 
   let { monitor, selected, hovered, onhover, onselect, onopen, onmenu, ontimerange, onretry }: {
     monitor: Monitor; selected: ElementRef | null; hovered: ElementRef | null;
@@ -23,7 +23,9 @@
   } = $props();
   const notices = getNotices(), inspectionId = $props.id();
   const { run, plot, camera } = $derived(monitor);
-  const sources = $derived(plot && run ? run.recording.sources : []);
+  /** The plot, where it draws the case's elements: only those are hovered, selected and opened. */
+  const elements = $derived(plot && !stepped(plot) ? plot : null);
+  const sources = $derived(plot && run ? [...run.recording.sources, ...run.steps ? [run.steps] : []] : []);
   let canvas: HTMLCanvasElement;
   let view = $state.raw<View>();
   let error = $state('');
@@ -41,12 +43,12 @@
   let commanded: { view: View; camera: Viewport | undefined } | undefined;
   export function focus() { canvas.focus({ preventScroll: true }); }
 
-  const inspection = $derived(plot ? Object.entries({ Selected: selected, Hovered: hovered }).flatMap(([name, ref]) => {
-    const element = elementOf(plot, ref);
+  const inspection = $derived(elements ? Object.entries({ Selected: selected, Hovered: hovered }).flatMap(([name, ref]) => {
+    const element = elementOf(elements, ref);
     return element ? [name + ': ' + elementLabel(element)] : [];
   }).join('. ') : '');
   const readout = $derived(plot && readoutOf(plot, hovered, hit)), row = $derived(readout?.row);
-  const color = $derived(plot && colorRead(plot));
+  const color = $derived(elements && colorRead(elements));
   /** The hovered sample's color, which is read of the run in full precision and arrives later. */
   let colored = $state<number | null>(null);
   $effect(() => {
@@ -58,10 +60,21 @@
 
   const nativeCamera = ({ x, y, follow }: Viewport): Camera | undefined =>
     x ? { x: [...x], y: y ? [...y] : null, follow: follow ?? null } : undefined;
+  /** Fits the values again. latkit keeps the range it shows while new ones fill a third of it, and measures afresh once a range set is taken away. */
+  function measure(live: View) {
+    const [x, y, , height] = live.area, top = live.position([x, y]), bottom = live.position([x, y + height]);
+    if (!top || !bottom) return;
+    live.camera = { y: [bottom[1], top[1]] };
+    live.camera = { y: null };
+  }
   /** Moves the camera as commanded: a plot of `[x, y]` without an x range frames what it draws, and keeps a y range set. */
   async function command(live: View, target: Viewport, signal: AbortSignal) {
     const camera = nativeCamera(target);
-    if (camera) { live.camera = camera; return; }
+    if (camera) {
+      live.camera = camera;
+      if (!target.y) { await live.done({ signal }); measure(live); }
+      return;
+    }
     const framed = await live.fit(undefined, { signal });
     signal.throwIfAborted();
     if (target.y && framed && 'x' in framed) live.camera = { x: framed.x, y: [...target.y], follow: null };
@@ -99,10 +112,10 @@
         if (!framing && opening.y) await command(live, opening, signal);
         if (life.signal.aborted) return;
         commanded = { view: live, camera: first };
-        const refAt = (row: Hit['row'] | null) => plot && elementAt(plot, row)?.ref || null;
+        const refAt = (row: Hit['row'] | null) => elements && elementAt(elements, row)?.ref || null;
         listeners.push(
           live.on('menu', event => {
-            const ref = menuTarget(event, row => refAt(row) ?? undefined, plot && elementOf(plot, selected) ? selected : null);
+            const ref = menuTarget(event, row => refAt(row) ?? undefined, elements && elementOf(elements, selected) ? selected : null);
             if (!ref) return;
             const [x, y] = event.trigger.point, box = canvas.getBoundingClientRect();
             focus();
@@ -122,7 +135,7 @@
             if (event.trigger.device === 'keyboard') notices.step(readout ? [readout.label, ...readout.values, readout.at].filter(Boolean).join(', ') : '');
           }),
           live.on('selection', ({ rows, trigger }) => {
-            if (!trigger || !plot || plot.band) return;
+            if (!trigger || !elements || elements.band) return;
             const picked = rows.map(({ data, table, ids }) => ids.length ? refAt({ data, table, id: ids[0]! }) : null).find(Boolean);
             onselect(picked ?? null);
           }),
@@ -163,10 +176,10 @@
     void live.done({ signal }).then(() => { if (!signal.aborted) drawn = true; }, () => {});
   });
   $effect(() => {
-    const row = plot && rowOf(plot, selected);
+    const row = elements && rowOf(elements, selected);
     if (view) view.selection = row ? [{ data: row.data, table: row.table, ids: [row.id] }] : [];
   });
-  $effect(() => { if (view) view.hovered = plot && rowOf(plot, hovered); });
+  $effect(() => { if (view) view.hovered = elements && rowOf(elements, hovered); });
   $effect(() => { if (view) return run?.clock.attach(view); });
   // Only a command moves the camera: Fit, a new measure, other axes, or a new run.
   $effect(() => {

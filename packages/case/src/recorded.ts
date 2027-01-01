@@ -1,10 +1,9 @@
-import type { ElementTarget } from 'formats';
 import { field, type Expr } from 'latkit';
 import { frequencyOffset, recordedField } from 'solver';
 import { referenceField, type Measure } from './measure.js';
 
-/** A field of a run's recording, of the elements `target` names: `Vm` or `Vm~change`. */
-export interface SampledField extends ElementTarget { readonly field: string }
+/** A field of a run's recording, of a case table's elements: `Vm` or `Vm~change`. */
+export interface SampledField { readonly table: string; readonly field: string }
 /** An output recorded of every row of a case table, which each of its measures reads. */
 export interface RecordedOutput { readonly table: string; readonly output: string }
 

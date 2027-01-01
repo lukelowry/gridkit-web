@@ -100,3 +100,10 @@ it('waits at the first row of a switch for its partner, and takes a lone one as 
   lone.run.end();
   expect([...(await lone.run.read(0, 2, hz)).values]).toEqual([0, 0]);
 });
+
+it('refuses a row earlier than the one before it, within what it is given or after it', async () => {
+  const { run } = await runOf({ others: ['a'] }, [1, 2], () => 0);
+  for (const rows of [[1.5, 0], [3, 0, 2.5, 0]]) expect(() => run.append(Float64Array.from(rows))).toThrow(expect.objectContaining({ code: 'output' }));
+  run.append(Float64Array.of(2, 1));
+  expect(run.rows.extent.rows).toBe(3);
+});

@@ -14,6 +14,7 @@ it('keeps a change in its unit and a percent in its own; an angle and an output 
   expect(measureUnit('p.u.', 'change')).toBe('p.u.');
   expect(measureUnit('p.u.', 'percent')).toBe('%');
   expect(percentable('Va', 'rad')).toBe(false);
+  expect(percentable('alpha', 'deg')).toBe(false);
   expect(percentable('Vm', 'p.u.')).toBe(true);
   expect(percentable('omega', 'p.u.')).toBe(false);
   expect(percentable('frequencyDeviation', 'Hz')).toBe(false);

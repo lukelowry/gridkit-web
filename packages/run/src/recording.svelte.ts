@@ -1,11 +1,11 @@
-import { measureOf, recordingName, referenced, referenceField, referenceName, tableOf, type RecordedOutput, type SampledField } from 'case';
+import { measureOf, recordingName, referenced, referenceField, referenceName, type RecordedOutput, type SampledField } from 'case';
 import type { ElementRef } from 'formats';
 import { Data, load, Patch, type Fields, type Source } from 'latkit';
 import { renderSignal } from 'renderer';
 import { recordedField, referenceRow, type Basis, type Plan, type Run, type RunTiles, type TileLimits } from 'solver';
 import { untrack } from 'svelte';
 import { errorMessage } from 'ui';
-import { columnOf, groupings, groupsOf, groupTable, type Group, type Grouping, type Quantity } from './quantities.js';
+import { columnOf, groupings, groupsOf, groupTable, type Group, type Grouping, type Quantity, type RecordedColumns } from './quantities.js';
 
 /** The least, greatest and mean of each group of a quantity's series, by a measure. */
 export interface Band { readonly quantity: Quantity; readonly by: Grouping; readonly basis: Basis }
@@ -22,9 +22,7 @@ type Wanted = RecordedOutput & { readonly reference: boolean };
 const nameOf = ({ table, output }: RecordedOutput) => `${table}:${output}`;
 function wantedOf(fields: readonly SampledField[]) {
   const wanted = new Map<string, Wanted>();
-  for (const { field, ...target } of fields) {
-    const table = tableOf(target);
-    if (!table) continue;
+  for (const { table, field } of fields) {
     const measure = measureOf(field), output = { table, output: recordedField(measure.output) }, name = nameOf(output);
     wanted.set(name, { ...output, reference: referenced(measure.basis) || !!wanted.get(name)?.reference });
   }
@@ -108,6 +106,8 @@ export function bandOf({ quantity, by, basis }: Band, reference: number | null) 
 interface RecordingOf {
   readonly run: Pick<Run, 'values' | 'record'>;
   readonly quantities: readonly Quantity[];
+  /** The outputs the network draws its branches by, where theirs is a table of several classes. */
+  readonly branches: readonly RecordedColumns[];
   readonly limits: TileLimits;
   /** Called once, when latkit has loaded: the dataset that goes beside it, if any. */
   loaded(): Data | undefined;
@@ -128,7 +128,7 @@ export class Recording {
   opening = $state(false);
   #reference = $state<number | null>(null);
   #of = $state.raw<RecordingOf>();
-  #records: ReadonlyMap<string, Quantity> = new Map();
+  #records: ReadonlyMap<string, RecordedColumns> = new Map();
   #through = $state.raw<ReadonlyMap<string, number>>(new Map());
   #referred = $state.raw<ReadonlyMap<string, { readonly at: number | null; readonly outputs: ReadonlySet<string> }>>(new Map());
   #values: Data | undefined;
@@ -145,8 +145,8 @@ export class Recording {
   /** Starts on what a run records. */
   open(of: RecordingOf) {
     this.#of = of;
-    this.#records = new Map(of.quantities.filter(({ output }) => recordedField(output) === output)
-      .map(quantity => [nameOf({ table: quantity.scope, output: quantity.output }), quantity]));
+    this.#records = new Map([...of.quantities.filter(({ output }) => recordedField(output) === output), ...of.branches]
+      .map(recorded => [nameOf({ table: recorded.table.name, output: recorded.output }), recorded]));
     void this.#start(of);
   }
   /** Opens it again after `error`. */
@@ -169,7 +169,7 @@ export class Recording {
       signal.throwIfAborted();
       this.#beside ??= [loaded() ?? []].flat();
       const base = new Patch(recordingName).axis('Time', 's');
-      for (const { name, ids, series } of new Set(quantities.map(({ table }) => table))) base.replace(name, ids, { series });
+      for (const { name, ids, series } of new Set(Array.from(this.#records.values(), ({ table }) => table))) base.replace(name, ids, { series });
       const grouped = new Map(quantities.flatMap(quantity => groupings.map(by => groupsOf(quantity, by))).map(groups => [groupTable(groups), groups]));
       for (const [table, groups] of grouped) base.replace(table, groups.map(({ id }) => id), { series: Float32Array.from(groups, (_, i) => i) });
       const tiles = await run.record(base.toBytes(), { ...limits, name: recordingName, failed: cause => this.#failed(cause, signal),

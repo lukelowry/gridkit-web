@@ -1,6 +1,6 @@
 // An engine, and the worker that serves its runs.
-export { failureOf, SolverError } from './engine.js';
-export type { Engine, EngineEvent, Failure, Files, RecordedFields } from './engine.js';
+export { calls, failureOf, SolverError } from './engine.js';
+export type { Engine, EngineEvent, Failure, Files, RecordedFields, SolverOutput, Source } from './engine.js';
 export { serveRun } from './serve.js';
 export { memoryStorage } from './storage.js';
 

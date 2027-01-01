@@ -17,10 +17,3 @@
     </div>
   </div>
 {/each}
-
-<style>
-  /* A narrow dock shares its width evenly, so labels keep to a line or two. */
-  @container settings (max-width: 23rem) {
-    .property-row { --property-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--spacing-sm); }
-  }
-</style>

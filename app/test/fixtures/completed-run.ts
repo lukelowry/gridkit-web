@@ -10,9 +10,19 @@ export const small = { ...example, devices: example.devices.filter(device => dev
 export const engineFile = (name: string) => '**/assets/' + name.replace('.', '-*.');
 /** Where a stand-in's run asks what it records. */
 export const runs = '**/assets/run';
+/** What IDA says of a stand-in's solve of two steps, as GridKit's binary output holds it: when it starts, has its initial conditions, and takes each. */
+const ida = {
+  t: [0, 0, 0.25, 1], call: [0, 1, 2, 2], flag: [0, 0, 0, 0], step: [0, 0, 0.25, 0.75], order: [0, 0, 1, 2], steps: [0, 0, 1, 2], wall_seconds: [0, 0.02, 0.06, 0.1],
+  error_test_failures: [0, 0, 0, 0], nonlinear_iterations: [0, 1, 2, 4], nonlinear_convergence_failures: [0, 0, 0, 0], step_solve_failures: [0, 0, 0, 0],
+  residual_evals: [0, 3, 6, 9], jacobian_evals: [0, 1, 2, 2], linear_solver_setups: [0, 1, 2, 2],
+  residual_calls: [0, 3, 6, 9], residual_seconds: [0, 0.01, 0.03, 0.05], jacobian_calls: [0, 1, 2, 2], jacobian_seconds: [0, 0.005, 0.025, 0.025],
+  linear_setup_calls: [0, 1, 2, 2], linear_setup_seconds: [0, 0, 0, 0], linear_solve_calls: [0, 3, 6, 9], linear_solve_seconds: [0, 0, 0, 0],
+};
+const { t, ...said } = ida, solved = { fields: [{ class: 'Ida', variables: Object.keys(said), ids: ['0'] }], rows: t.map((time, row) => [time, ...Object.values(said).map(values => values[row]!)]) };
+
 /**
  * GridKit's module, as its worker uses it. Main holds that worker, as GridKit's does, until the test answers with what to record, which
- * it writes where its solver file names its output.
+ * it writes where its solver file names its output, and what IDA says where it names the solver's: that it starts again at each event.
  */
 const module = `export default async ({ print }) => {
   const files = {}, devices = {}, written = {};
@@ -28,7 +38,14 @@ const module = `export default async ({ print }) => {
       const bytes = new Int8Array(request.response);
       if (request.status !== 200) { print('[ERROR] ' + new TextDecoder().decode(bytes)); return 1; }
       print('Solver log');
-      written[JSON.parse(study).output_file](null, bytes, 0, bytes.length);
+      const { output_file, outputs: [solve], events = [] } = JSON.parse(study), { fields, rows } = ${JSON.stringify(solved)};
+      for (const { time } of events) {
+        const at = rows.findLastIndex(([before]) => before <= time), [, , ...soFar] = rows[at];
+        rows.splice(at + 1, 0, [time, 0, ...soFar], [time, 1, ...soFar]);
+      }
+      const said = new Int8Array([...new TextEncoder().encode(JSON.stringify(fields) + '\\n'), ...new Uint8Array(Float64Array.from(rows.flat()).buffer)]);
+      written[output_file](null, bytes, 0, bytes.length);
+      written[solve.output_file](null, said, 0, said.length);
       return 0;
     },
   };
@@ -52,7 +69,7 @@ function recorded(monitors: Monitors) {
 
 /** What a run was given: its solver file, with what the engine adds left out and each file by its name, and what those files hold. */
 function given(request: Request) {
-  const { solver: { output_file, output_format, ...solver }, read } = request.postDataJSON() as { solver: Record<string, unknown>; read: Record<string, string> };
+  const { solver: { output_file, output_format, outputs, ...solver }, read } = request.postDataJSON() as { solver: Record<string, unknown>; read: Record<string, string> };
   for (const key of Object.values(inputs)) if (key in solver) solver[key] = String(solver[key]).split('/').at(-1);
   return { solver, read };
 }

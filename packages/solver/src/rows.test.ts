@@ -66,10 +66,10 @@ it('finds the row at a time, the last of equal ones, within the rows it is given
   expect([2, 0].map(rows => store.rowAt({ ...extent, rows }, 30))).toEqual([1, 0]);
 });
 
-it('refuses unordered or invalid times, and rows cut short', async () => {
+it('refuses invalid times, and rows cut short', async () => {
   const store = new RowStore([1], await memory());
   store.append(Float64Array.of(1, 0, 2, 0));
-  for (const rows of [[1.5, 0], [NaN, 0], [Infinity, 0], [3]]) expect(() => store.append(Float64Array.from(rows))).toThrow(expect.objectContaining({ code: 'output' }));
+  for (const rows of [[NaN, 0], [Infinity, 0], [3]]) expect(() => store.append(Float64Array.from(rows))).toThrow(expect.objectContaining({ code: 'output' }));
   expect(store.extent.rows).toBe(2);
 });
 

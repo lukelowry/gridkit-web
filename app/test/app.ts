@@ -20,11 +20,13 @@ export async function reload(page: Page, kept: Record<string, unknown> = {}) {
 }
 
 type DockTab = 'Config' | 'Results' | 'Mappings' | 'Model';
+/** The options that open the dock while it is closed. */
+export const dockOpener = (page: Page) => page.getByRole('button', { name: 'Open dock', exact: true });
 /** Shows the dock's tab `name`, and answers its panel. */
 export async function openDock(page: Page, name: DockTab) {
   const panel = page.getByRole('region', { name, exact: true });
   const tab = page.getByRole('tab', { name, exact: true });
-  if (!await tab.isVisible()) await page.getByRole('button', { name: 'Dock', exact: true }).click();
+  if (!await tab.isVisible()) await dockOpener(page).click();
   if (!await panel.isVisible()) await tab.click();
   await expect(panel).toBeVisible();
   return panel;
@@ -37,9 +39,9 @@ export async function runCase(page: Page) {
 
 /** Closes the dock, which leaves the network the whole workspace. */
 export async function closeDock(page: Page) {
-  const toggle = page.getByRole('button', { name: 'Dock', exact: true });
-  if (await toggle.getAttribute('aria-pressed') === 'true') await toggle.click();
-  await expect(page.getByRole('tablist', { name: 'Dock' })).toBeHidden();
+  const tabs = page.getByRole('tablist', { name: 'Dock' });
+  if (await tabs.isVisible()) await dockCommand(page, await tabs.getByRole('tab', { selected: true }).innerText() as DockTab, 'Close dock');
+  await expect(tabs).toBeHidden();
 }
 
 /** Opens the options of the dock's tab `tab`, and answers their menu. */

@@ -14,7 +14,6 @@
   import AppShell from 'ui/AppShell.svelte';
   import Dialog from 'ui/Dialog.svelte';
   import Icon from 'ui/Icon.svelte';
-  import IconButton from 'ui/IconButton.svelte';
   import Lazy from 'ui/Lazy.svelte';
   import Menu from 'ui/Menu.svelte';
   import Notice from 'ui/Notice.svelte';
@@ -90,7 +89,6 @@
       {/snippet}
     </Menu>
   </div>
-  {#if dock}<IconButton label="Dock" icon="sliders" class="c-on-chrome" aria-pressed={dock.showing()} onclick={dock.toggle} {@attach mark('dock')} />{/if}
 {/snippet}
 {#snippet docked()}
   <Dock bind:this={dock} {workspace} {session} {areaWidth} {areaHeight} {menuIn} />

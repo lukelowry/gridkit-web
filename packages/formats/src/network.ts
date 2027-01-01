@@ -10,12 +10,15 @@ interface PortDefinition {
 }
 export type Ports = Readonly<Record<string, PortDefinition>>;
 
-/** Two-terminal lines use these endpoints in the shared in-memory network. */
+/** GridKit's branches, and the ports that name the two buses each joins. A device of any class with both of these joins two buses as well. */
 export const branch = {
   target: { collection: 'devices', class: 'Branch' },
   ports: ['bus1', 'bus2'],
   matches: (row: ElementRecord): boolean => matches(branch.target, row),
 } as const;
+
+/** The port that names the bus a device is at, where it is at one. */
+export const terminal = 'bus';
 
 export const nominalVoltage = 'params.kv';
 

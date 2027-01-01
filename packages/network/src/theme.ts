@@ -19,13 +19,14 @@ export interface NetworkLook extends Look { readonly theme: ThemeOptions; readon
  * The page's theme and the network's settings under the site's own theme. Comets take the ground's color: every stroke they run along
  * is fitted to read on that ground, so each comet reads on its stroke at the stroke's own contrast, in any theme.
  */
-export function networkLook(v: NetworkSettings & RendererSettings, appearance: Pick<Appearance, 'theme' | 'contrast' | 'colors'>, site: NetworkSite): NetworkLook {
+export function networkLook(v: NetworkSettings & RendererSettings, appearance: Pick<Appearance, 'theme' | 'contrast' | 'colors'>, site: NetworkSite,
+  { spacing }: Spread): NetworkLook {
   const colors = appearance.colors(tokens), high = appearance.contrast === 'high';
   const own = mergeTheme({
     base: appearance.theme, background: v.networkBackground || colors.background, contrast: v.networkContrast, missing: '#808080',
     vertex: { color: colors.vertex, radius: high ? 7 : 5, corner: v.blockCorner },
     edge: { color: null, width: high ? 2.5 : 1.5, halo: v.edgeHalo,
-      parallel: v.parallelBranches === 'overlap' ? null : { gap: v.parallelGap, converge: v.parallelBranches } },
+      parallel: v.parallelBranches === 'overlap' ? null : { gap: { units: spacing * v.parallelGap / 100 }, converge: v.parallelBranches } },
     flow: { spacing: v.flowSpacing, length: v.flowLength, width: v.flowWidth, ...v.flowColor && { color: v.flowColor } },
     line: { color: v.networkMapColor || colors.line, halo: v.lineHalo },
     grid: { color: v.networkGridColor || colors.grid, spacing: v.networkGridSpacing },

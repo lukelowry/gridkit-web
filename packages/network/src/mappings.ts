@@ -3,6 +3,7 @@ import { nominalVoltage, outputIds, type CaseDocument, type FieldInfo, type Part
 import { defaultMapping, mappingSchema, type Mapping } from 'mapping';
 import * as z from 'zod';
 import type { NetworkSettings } from './fields.js';
+import { classFields } from './classes.js';
 import { markNames, marks, type Mark } from './marks.js';
 import { partitioned, partitionFields } from './partition.js';
 import { colorOf, isSignal, type NetworkProperty } from './properties.js';
@@ -25,8 +26,8 @@ export type Reading = Extract<Mapping, { field: string }>;
 export function signalsBy(document: CaseDocument, state: OpenState | null, partition: Partition | null): Signals {
   const of = (mark: Mark) => {
     const { target } = marks[mark], total = document.count(target);
-    return new Map([...signalsOf(document)(target), ...state?.fields(target) ?? [], ...partition ? partitionFields(partition, mark, total) : []]
-      .filter(isSignal).map(signal => [signal.id, signal]));
+    const given = [...signalsOf(document)(target), ...state?.fields(target) ?? [], ...partition ? partitionFields(partition, mark, total) : []].filter(isSignal);
+    return new Map([...given, ...classFields(document, mark)].map(signal => [signal.id, signal]));
   };
   return { buses: of('buses'), branches: of('branches') };
 }

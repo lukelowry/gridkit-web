@@ -42,7 +42,7 @@ export class NetworkHost {
   #work: AbortController | undefined;
   /** Whether the view can do no more until it is opened again. */
   #failed = false;
-  /** The camera the last fit left, and the dock it left room for. */
+  /** The dock the last fit leaves room for, and the camera it left once it has applied. */
   #fitted: { readonly dock: Dock; readonly camera?: string } = { dock: undocked };
   /** Made once latkit has loaded, and kept as the view is opened again. */
   #data: NetworkData | undefined;
@@ -152,14 +152,14 @@ export class NetworkHost {
   fit() {
     const { view, input } = this, { tables } = input.drawing(), dock = input.dock();
     if (!view || this.#failed || !tables.length) return;
-    this.#fitted = { ...this.#fitted, dock };
+    this.#fitted = { dock };
     view.fit({ tables: [...tables] }).then(camera => {
       if (!camera || this.view !== view) return;
       this.#fitted = { dock, camera: JSON.stringify(camera) };
       this.layout();
     }, (error: unknown) => { if (this.view === view) this.#fail(error); });
   }
-  /** Frames the case again beside a dock that moved, unless its user moved the camera since. */
+  /** Frames the case again beside a dock that moved, unless its user moved the camera since. One still moving waits for the fit before it. */
   layout() {
     const { view, input } = this;
     if (view && !equal(this.#fitted.dock, input.dock()) && this.#fitted.camera === JSON.stringify(view.camera)) this.fit();

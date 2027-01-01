@@ -212,7 +212,7 @@
     enlarge={expanded ? undefined : () => { previewExpanded = true; }}
     onplace={next => { placement = next; }} onresize={next => { share = next; }} />
   <LoadingBar busy={drawing && !locked} label="Drawing preview" />
-  {#if previewError}<span class="problem" role="alert">{previewError}</span>{/if}
+  {#if previewError}<span class="c-error" role="alert">{previewError}</span>{/if}
 {/snippet}
 
 {#snippet timeInput(label: 'Start' | 'End', value: number)}
@@ -242,7 +242,7 @@
         {#if !movie || timed}
           {@render editor(false)}
         {:else}
-          <p class="problem" role="alert" id="{id}-time-error">End must be after start.</p>
+          <p class="c-error" role="alert" id="{id}-time-error">End must be after start.</p>
         {/if}
         {#if movie}
           <fieldset class="clip" disabled={locked}>
@@ -307,7 +307,7 @@
         {#if movie && timed}<span>{Number(duration.toFixed(3))} s video</span>{/if}
       </div>
     {/if}
-    {#if error}<span class="problem" role="alert">{error}</span>{/if}
+    {#if error}<span class="c-error" role="alert">{error}</span>{/if}
   {/snippet}
   {#snippet footer()}
     {#if !unavailable}
@@ -357,8 +357,7 @@
   .property-row { --property-columns: 32% minmax(0, 1fr); gap: 0 var(--spacing-sm); }
   .property-control :global(.c-field input), .clip input[type="number"] { text-align: right; }
   .include { min-height: var(--control-height); cursor: pointer; }
-  .problem { font: var(--type-compact); color: var(--color-error); }
-  figure > p.problem { margin: auto 0 0; }
+  figure > .c-error { margin: auto 0 0; }
   .adjustment { margin: 0; color: var(--color-text-2); font: var(--type-compact); }
   .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--spacing-sm); }
   .details { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-xs) var(--spacing-md);

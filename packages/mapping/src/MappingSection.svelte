@@ -20,8 +20,8 @@
 </script>
 
 <div role="group" aria-labelledby={id}>
-  <div class="heading" bind:this={heading}>
-    <h2 {id}>{group.name}</h2>
+  <div class="property-heading" bind:this={heading}>
+    <h3 {id}>{group.name}</h3>
     {#if group.reset}<IconButton icon="undo" label={`Reset ${group.name} mappings`} title="Reset mappings" onclick={reset} />{/if}
     {#if unmapped.length}<AddMapping name={group.name} rows={unmapped} />{/if}
   </div>
@@ -29,6 +29,6 @@
 </div>
 
 <style>
-  .heading { display: flex; align-items: center; min-height: var(--control-height); padding-inline-start: calc(var(--spacing-sm) + 1px); }
-  h2 { margin-inline-end: auto; }
+  .property-heading { column-gap: var(--spacing-xs); }
+  h3 { margin-inline-end: auto; }
 </style>

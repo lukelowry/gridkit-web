@@ -44,20 +44,30 @@ export function stateColumns(document: CaseDocument, state: State, known: readon
   return { ids: indices.map(index => ids[index]!), fields };
 }
 
+/** Whether each bus has a device of the class `kind`. */
+function connected(document: CaseDocument, kind: string) {
+  const column = new Uint8Array(document.ids('buses').length), ends = document.ends.get(kind);
+  // A bus the case lacks is past every row, where a column holds nothing.
+  for (const rows of [document.terminals.get(kind), ends?.from, ends?.to]) rows?.forEach(row => { column[row] = 1; });
+  return column;
+}
+
 /**
  * What the page holds of the fields `names` without reading a row, and the `missing` ones its worker reads. Held alone they go to
  * the end of the table at once, and beside others a batch at a time, as those come.
  */
 export function heldColumns(document: CaseDocument, table: string, names: readonly string[], offset: number): Batch & { readonly missing: readonly string[] } {
-  const { from, to } = document.ends, buses = document.ids('buses'), target = targetOfTable(table);
-  const held: Readonly<Record<string, (start: number, end: number | undefined) => Column>> = table === 'Bus' ? {
-    number: (start, end) => Float64Array.from(document.identifiers('buses').slice(start, end), Number),
-    name: (start, end) => document.names('buses').slice(start, end),
-  } : table === 'Branch' ? {
-    'ports.bus1': (start, end) => reference('Bus', Array.from(from.subarray(start, end), row => buses[row] ?? null)),
-    'ports.bus2': (start, end) => reference('Bus', Array.from(to.subarray(start, end), row => buses[row] ?? null)),
-  } : {};
-  const column = (name: string) => table === 'Bus' ? document.busColumn(name) : undefined;
+  const buses = document.ids('buses'), ends = document.ends.get(table), target = targetOfTable(table);
+  const joined = (rows: Uint32Array) => (start: number, end: number | undefined) => reference('Bus', Array.from(rows.subarray(start, end), row => buses[row] ?? null));
+  const held: Readonly<Record<string, (start: number, end: number | undefined) => Column>> = {
+    class: (start, end = Infinity) => Array.from(document.indices(target, start, end - start), row => document.classes(target.collection)[row]!),
+    ...table === 'Bus' ? {
+      number: (start, end) => Float64Array.from(document.identifiers('buses').slice(start, end), Number),
+      name: (start, end) => document.names('buses').slice(start, end),
+    } : ends ? { 'ports.bus1': joined(ends.from), 'ports.bus2': joined(ends.to) } : {},
+  };
+  const column = (name: string) => table !== 'Bus' ? undefined
+    : name.startsWith('devices.') ? connected(document, name.slice('devices.'.length)) : document.busColumn(name);
   const missing = names.filter(name => !Object.hasOwn(held, name) && !column(name)), end = missing.length ? offset + batchSize : undefined;
   const fields: Record<string, Column> = {};
   for (const name of names) {

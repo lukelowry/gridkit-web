@@ -1,6 +1,6 @@
 import { loadTestLatkit } from 'solver/test/latkit.ts';
 import { beforeAll, expect, it, onTestFinished, vi } from 'vitest';
-import { openState, testNetwork } from '../test/network.js';
+import { openState, testNetwork, withDc } from '../test/network.js';
 import { NetworkData } from './data.js';
 
 const { signal } = new AbortController(), still = { recorded: null };
@@ -28,6 +28,17 @@ it('writes each column once, as a drawing first reads it', async () => {
   row('branches/width').choose('params.R');
   expect(await install()).toEqual([['Branch', ['params.R']]]);
   expect(fieldsOf(data, 'case').Branch).toEqual(['params.R', 'ports.bus1', 'ports.bus2']);
+});
+
+it('holds every class that joins two buses in one table, each with the fields it has', async () => {
+  const { data, install, opened, row } = await testData({ source: withDc });
+  await install();
+  row('branches/width').choose('params.R');
+  expect(await install()).toEqual([['Vhvdc1', ['params.R']], ['Branch', ['params.R']]]);
+  const [dc, line] = opened.document.ids('devices'), [buses] = data.sources;
+  expect(fieldsOf(data, 'case').branches).toEqual(['params.R', 'ports.bus1', 'ports.bus2']);
+  expect([dc!, line!].map(id => ['ports.bus1', 'params.R'].map(name => buses.get('branches', id, name)))).toEqual([
+    [opened.document.ids('buses')[0], null], [opened.document.ids('buses')[0], 0.01]]);
 });
 
 it('replaces the state with the next, and leaves the case as it is', async () => {

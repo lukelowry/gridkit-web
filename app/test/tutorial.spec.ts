@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { caseCommand, json, openDock, openFiles } from './app.js';
+import { caseCommand, dockOpener, json, openDock, openFiles } from './app.js';
 import { completedRun, small } from './fixtures/completed-run.js';
 
 const note = (page: Page) => page.getByRole('group', { name: 'Tutorial', exact: true });
@@ -20,7 +20,7 @@ test('the light slides to a control near the last', async ({ page }) => {
   await openFiles(page, json('example.case.msgpack', small));
   await caseCommand(page, 'Tutorials');
   await page.getByRole('dialog', { name: 'Tutorials', exact: true }).getByRole('button', { name: /^Simulate a fault/ }).click();
-  await lit(page, page.getByRole('button', { name: 'Dock', exact: true }));
+  await lit(page, dockOpener(page));
   // Whether its style is sliding it by the first frame it has moved in.
   const slid = page.locator('.light').evaluate(light => new Promise(resolve => {
     const from = light.getBoundingClientRect().left;
@@ -28,7 +28,7 @@ test('the light slides to a control near the last', async ({ page }) => {
     light.addEventListener('transitionrun', event => { sliding ||= (event as TransitionEvent).propertyName === 'left'; });
     requestAnimationFrame(function look() { if (light.getBoundingClientRect().left === from) requestAnimationFrame(look); else resolve(sliding); });
   }));
-  await page.getByRole('button', { name: 'Dock', exact: true }).click();
+  await dockOpener(page).click();
   expect(await slid).toBe(true);
   await lit(page, page.getByRole('region', { name: 'Config', exact: true }).getByRole('button', { name: /^Add bus fault/ }));
 });

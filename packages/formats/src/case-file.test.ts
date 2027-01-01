@@ -14,8 +14,7 @@ it('opens a case without unpacking its rows, and reads each by its offset', () =
   index.bytes.set(kept.subarray(offsets.buses[1], offsets.buses[2]), offsets.buses[1]);
   expect(document.get('b1')?.value.name).toBe('South');
   index.bytes.set(kept);
-  expect([...index.from]).toEqual([0]);
-  expect([...index.to]).toEqual([1]);
+  expect(index.ends).toEqual(new Map([['Branch', { from: Uint32Array.of(0), to: Uint32Array.of(1) }]]));
   for (const collection of ['buses', 'devices', 'signals'] as const) fixture[collection].forEach((row, i) =>
     expect(unpack(index.bytes.subarray(offsets[collection][i], offsets[collection][i + 1]))).toEqual(row));
 });
@@ -44,12 +43,23 @@ it('counts what each class holds, and leaves out points off the earth', () => {
   expect(Object.values(coordinates).map(column => [...column])).toEqual([[NaN, -90.2], [NaN, 35], [NaN, 3], [NaN, 4], [NaN, 230]]);
 });
 
+it('reads the buses that devices join, and the one that others are at, by class', () => {
+  const device = (kind: string, ports: object, id = kind) => ({ id, class: kind, ports, params: {} });
+  const { ends, terminals } = indexCase(packed({ ...fixture, devices: [device('Vhvdc1', { bus1: 2, bus2: 1 }), line, device('Ccomp4', { bus: 1, bus2: 2 }),
+    device('Genrou', { bus: 1 }), device('Vhvdc1', { bus1: 1, bus2: 7 }, 'second')] }));
+  expect([...ends.keys()]).toEqual(['Vhvdc1', 'Branch']);
+  expect(ends.get('Vhvdc1')).toEqual({ from: Uint32Array.of(1, 0), to: Uint32Array.of(0, 0xffffffff) });
+  expect(terminals).toEqual(new Map([['Ccomp4', Uint32Array.of(0)], ['Genrou', Uint32Array.of(0)]]));
+});
+
 it('does without signals, and leaves a branch no end where its bus is missing or repeated', () => {
   const { signals, ...rest } = fixture;
   const open = (value: object) => indexCase(packed({ ...rest, ...value }));
   expect(open({}).keys.signals.ids).toEqual([]);
-  expect([...open({ buses: [north, north, south] }).from]).toEqual([0xffffffff]);
-  expect([...open({ devices: [{ ...line, ports: { bus1: 7 } }] }).to]).toEqual([0xffffffff]);
+  expect([...open({ buses: [north, north, south] }).ends.get('Branch')!.from]).toEqual([0xffffffff]);
+  expect([...open({ devices: [line, { ...line, id: 'short', ports: { bus1: 7 } }] }).ends.get('Branch')!.to]).toEqual([1, 0xffffffff]);
+  // A class none of whose devices names a second bus joins nothing.
+  expect(open({ devices: [{ ...line, ports: { bus1: 1 } }] }).ends.size).toBe(0);
 });
 
 it.each([

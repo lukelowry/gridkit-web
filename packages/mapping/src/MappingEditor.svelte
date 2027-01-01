@@ -151,7 +151,7 @@
     {#if curve.domain === 'fixed'}
       <RangeFields range={extentOf(curve)} {unit} onchange={limits => bend(reframe(curve, limits, null))} />
     {/if}
-    {#if issue}<span role="alert">{issue}</span>{/if}
+    {#if issue}<span class="c-error" role="alert">{issue}</span>{/if}
   </MappingField>
   {@const interpolation = curve.interpolation === 'pchip' ? 'Smooth' : 'Linear'}
   <MappingField label="Curve">

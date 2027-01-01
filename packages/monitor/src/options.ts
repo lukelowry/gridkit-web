@@ -9,7 +9,7 @@ import * as z from 'zod';
 /** What colors a trace that no quantity colors: each series its own, or its value along an axis or in time. */
 export const traceColors = { series: 'Series', x: 'X', value: 'Y', time: 'Time' } as const;
 const displays = ['auto', 'lines', 'range'] as const;
-/** An axis, but for its title, which the dock says, and its grid lines, which follow `grid`. */
+/** An axis, but for its title, which says what it shows, and its grid lines, which follow `grid`. */
 type SiteAxis = Omit<Axis, 'label' | 'grid'>;
 
 /** How the plot draws. */

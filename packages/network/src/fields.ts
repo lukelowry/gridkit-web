@@ -24,12 +24,12 @@ export const networkFields = {
   lineHalo: length('Geometry', 'Line crossing halo', 0, 0, 32),
   blockCorner: length('Geometry', 'Block corner radius', 6, 0, 32),
   dashPeriod: length('Geometry', 'Dash length', 12, 1, 64),
-  // Circuits between the same two buses run side by side and come together at each bus as chosen. A gap a little wider than the
-  // widest stroke keeps each circuit its own line, and nine of them within 30 px.
+  // Circuits between the same two buses run side by side and come together at each bus as chosen. The gap between them is a share of
+  // how long the case's branches are, so it grows with the drawing as the view zooms in.
   parallelBranches: choice('Geometry', 'Parallel branches', ['fan', 'squeeze', 'straight', 'overlap'], 'fan', {
     fan: 'Fan in', squeeze: 'Squeeze', straight: 'Straight', overlap: 'Overlapped',
   }),
-  parallelGap: only(length('Geometry', 'Parallel branch gap', 2, 0, 12), 'parallelBranches', 'fan', 'squeeze', 'straight'),
+  parallelGap: only(num('Geometry', 'Parallel branch gap', 10, 0, 50, 1, '%'), 'parallelBranches', 'fan', 'squeeze', 'straight'),
   // Comets along the branches a flow is mapped for, each a head and a fading tail.
   flowSpacing: length('Flow', 'Comet spacing', 64, 8, 400),
   flowLength: length('Flow', 'Comet length', 24, 2, 200),

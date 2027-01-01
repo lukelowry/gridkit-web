@@ -1,11 +1,11 @@
-import { columnCount, type EngineEvent, type Failure, type RecordedFields } from 'solver';
+import { columnCount, type EngineEvent, type RecordedFields, type Source } from 'solver';
 
 /** Flush even a small batch once this interval has elapsed. */
 const batchMs = 50;
 const maxHeaderBytes = 16 << 20;
 
 /**
- * GridKit's binary output, read however it is written: a line of JSON listing the fields
+ * One of GridKit's binary outputs, read however it is written: a line of JSON listing the fields
  * recorded, then whole rows of doubles, time first. Drain full batches or flush on the timer. Only a partial row carries over to the next buffer.
  */
 export class Output {
@@ -16,7 +16,7 @@ export class Output {
   #failed = false;
   #posted = performance.now();
 
-  constructor(private post: (event: EngineEvent, transfer?: Transferable[]) => void) {}
+  constructor(readonly source: Source, private readonly post: (event: EngineEvent, transfer?: Transferable[]) => void) {}
 
   write(bytes: Uint8Array) {
     if (this.#failed) return;
@@ -39,7 +39,7 @@ export class Output {
         this.#row = 8 * (1 + columnCount(fields));
         if (!(this.#row > 8)) throw new Error('No columns.');
       } catch { this.#fail('The recording header is invalid.'); return; }
-      this.post({ kind: 'fields', fields });
+      this.post({ kind: 'fields', source: this.source, fields });
       this.#length = 0;
       this.#pending = new Uint8Array(this.#capacity(1 << 20));
       bytes = bytes.subarray(end + 1);
@@ -70,15 +70,14 @@ export class Output {
       this.#pending = new Uint8Array(this.#capacity(target));
       if (this.#length) this.#pending.set(new Uint8Array(buffer, whole, this.#length));
     }
-    this.post({ kind: 'rows', rows: new Float64Array(buffer, 0, whole / 8) }, [buffer]);
+    this.post({ kind: 'rows', source: this.source, rows: new Float64Array(buffer, 0, whole / 8) }, [buffer]);
   }
 
-  /** Sends the rows still held, then how the engine ended. A recording cut short is the engine's failure if it failed, else the recording's. */
-  end(error?: Failure) {
+  /** Sends the rows still held. A recording cut short fails the run, unless its engine `failed` and so cut it. */
+  end(failed = false) {
     if (this.#failed) return;
     this.#flush(true);
-    if (this.#length && !error) this.#fail(this.#row ? 'The recording ends in an incomplete row.' : 'The recording ends in its header.');
-    else this.post({ kind: 'end', ...error && { error } });
+    if (this.#length && !failed) this.#fail(this.#row ? 'The recording ends in an incomplete row.' : 'The recording ends in its header.');
   }
 
   /** Fails the run: nothing more of its output is read. */

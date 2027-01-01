@@ -6,7 +6,7 @@
   let { plan }: { plan: MonitorPlan } = $props();
 </script>
 
-{#if plan.issue}<p role="alert">{plan.issue}</p>{/if}
+{#if plan.issue}<p class="c-error" role="alert">{plan.issue}</p>{/if}
 {#each plan.groups as { scope, signals } (scope)}
   {@const recorded = signals.filter(signal => signal.checked).length}
   <details class="c-details">
@@ -38,5 +38,5 @@
   .signals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: var(--spacing-2xs); padding-block: var(--spacing-2xs) var(--spacing-sm); }
   /* Recorded for as long as it is mapped: it shows as chosen, not as unavailable. */
   .mapped { opacity: 1; }
-  p { margin: var(--spacing-xs) 0; color: var(--color-error); }
+  .c-error { margin-block: var(--spacing-xs); }
 </style>

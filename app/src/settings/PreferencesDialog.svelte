@@ -122,7 +122,7 @@
             </section>
           {/each}
           {#if !visible.length && !matchingAbout}
-            <div class="preferences-empty"><p>No settings found</p><button type="button" class="secondary" onclick={() => { query = ''; search?.focus(); }}>Clear search</button></div>
+            <div class="preferences-empty"><p class="c-empty">No settings found</p><button type="button" class="secondary" onclick={() => { query = ''; search?.focus(); }}>Clear search</button></div>
           {/if}
       </div>
     {/key}
@@ -134,5 +134,5 @@
   .preference-name { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-xs); min-width: 0; }
   .preference-name label { display: flex; flex: 1; align-items: center; min-height: var(--control-height); }
   .found { color: var(--color-text-2); font: var(--type-caption); white-space: nowrap; }
-  .preferences-empty { color: var(--color-text-2); padding-block: var(--spacing-lg); }
+  .preferences-empty { display: grid; justify-items: start; gap: var(--spacing-md); padding-block: var(--spacing-lg); }
 </style>

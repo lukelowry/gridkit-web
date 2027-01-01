@@ -74,6 +74,8 @@
   /* Semantic colors belong to messages and state; the canvas keeps its own data palette. */
   --color-error-surface: oklch(95% 0.025 24);
   --color-warning: oklch(43% 0.085 80);
+  /* A mark rather than text, and red in both themes. */
+  --color-failure: oklch(58% 0.21 25);
   --focus-width: 2px;
   --focus-ring: var(--focus-width) solid var(--color-focus);
   /* How much of a control shows while it cannot be used. */
@@ -213,7 +215,7 @@ select > button { display: none; }
 /* What is chosen, on or current has one tint, whatever shows it, also under the pointer. */
 :is(.c-icon-btn, .c-action):is([aria-pressed="true"], [aria-pressed="mixed"], [aria-checked="true"], [data-selected="true"], [data-current], :has(> input:checked)),
 :where(select:open) option:checked, button[aria-current] {
-  --color-row-hover: var(--color-selected); background: var(--color-selected); color: var(--color-primary-text); }
+  --color-row-hover: var(--color-selected); --color-text-3: var(--color-text-2); background: var(--color-selected); color: var(--color-primary-text); }
 .c-action:is([aria-pressed="true"], [aria-checked="true"], [data-selected="true"]) > svg { color: inherit; }
 label.c-action { cursor: pointer; }
 .c-action[aria-disabled="true"], label.c-action:has(input:disabled), :where(select:open) option:disabled { opacity: var(--opacity-disabled); cursor: default; }
@@ -239,7 +241,7 @@ label.c-action > input { margin: 0; }
 .c-icon-btn { display: inline-grid; place-items: center; width: var(--control-height); height: var(--control-height); padding: 0; flex-shrink: 0; }
 .c-icon-btn svg { display: block; }
 /* The first row of each of the dock's tabs. */
-.c-toolbar { display: flex; flex: none; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-compact) var(--spacing-md); }
+.c-toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-compact) var(--spacing-md); }
 .c-toolbar__group { display: flex; align-items: center; gap: var(--spacing-2xs); }
 /* Controls on the chrome. It never goes on what holds a menu, which opens on a surface of its own. */
 .c-on-chrome {
@@ -252,9 +254,25 @@ label.c-action > input { margin: 0; }
 }
 /* Use on content that owns scrolling inside the bounded application frame. */
 .c-scroll-region { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+/* What a dock's tab lists under its toolbar: in line with it, and side by side where there is room.
+   Its width leaves out the scroll bar, which moves nothing as it comes and goes. */
+.c-sections { flex: 1; padding-block-end: var(--spacing-lg); scrollbar-gutter: auto; overflow-wrap: anywhere; }
+/* Without one, its first row stands where the toolbar of another tab does. */
+.c-sections:first-child { padding-block-start: var(--spacing-compact); }
+.c-sections > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); align-items: start; gap: var(--spacing-md) var(--spacing-xl);
+  inline-size: calc(100cqi - 2 * var(--spacing-md)); margin-inline-start: var(--spacing-md); }
+.c-sections > div > * { min-width: 0; }
+/* Why there is nothing to show, and what is wrong. */
+.c-empty, .c-error { margin: 0; color: var(--color-text-3); font: var(--type-compact); overflow-wrap: anywhere; }
+.c-error { color: var(--color-error); }
+.c-table { border-spacing: 0; font-variant-numeric: tabular-nums; }
+.c-table :is(th, td) { padding: var(--spacing-xs) 0; font-weight: inherit; text-align: start; white-space: nowrap; }
+.c-table :is(thead, caption) { color: var(--color-text-3); font: var(--type-caption); }
 /* A colormap as a view draws it: a preview, a palette choice, or a scale. */
 .c-ramp { display: block; height: 10px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-text-1) 18%, transparent); forced-color-adjust: none; }
-.c-details > summary { display: flex; align-items: center; gap: var(--spacing-compact); cursor: pointer; font: var(--type-label); min-height: var(--control-height); list-style: none; }
+/* Its tint reaches past its text, which lines up with what is around it. */
+.c-details > summary { display: flex; align-items: center; gap: var(--spacing-compact); cursor: pointer; font: var(--type-label); min-height: var(--control-height); list-style: none;
+  margin-inline: calc(-1 * var(--spacing-xs)); padding-inline: var(--spacing-xs); border-radius: var(--radius-md); }
 .c-details > summary svg { width: 14px; height: 14px; transform: rotate(-90deg); }
 .c-details[open] > summary svg { transform: none; }
 .popover-anchor { display: flex; min-width: 0; }
@@ -321,18 +339,16 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* A reset shows only while there is something other than the default to reset. */
 .property-list .reset { flex: none; color: var(--color-primary-text); }
 .property-list .reset:disabled { visibility: hidden; }
-/* A label and its value, which every list lines up in columns of its own. */
-.property-row { position: relative; display: grid; grid-template-columns: var(--property-columns, minmax(0, 1fr) 13rem); align-items: center; gap: 0 var(--spacing-md);
+/* A label and its value, which every list lines up in columns of its own. However narrow the row or large the text, the label keeps half. */
+.property-row { position: relative; display: grid; grid-template-columns: var(--property-columns, minmax(0, 1fr) min(13rem, 50%)); align-items: center; gap: 0 var(--spacing-md);
   min-height: calc(var(--control-height) + var(--spacing-xs)); padding-block: var(--spacing-2xs); font: var(--type-compact); }
 .property-row :is(label, .property-label) { font: inherit; }
 .property-row > :is(input, select, textarea, small, .c-field) { grid-column: 2; }
 .property-row :is(input:not([type="checkbox"], [type="color"]), select, textarea, .c-select) { min-width: 0; width: 100%; }
 .property-row input[type="checkbox"] { justify-self: start; }
 .property-control { display: grid; gap: var(--spacing-xs); min-width: 0; }
-.property-empty { margin: 0; color: var(--color-text-3); font: var(--type-compact); }
 [aria-invalid="true"], .c-field:has([aria-invalid="true"]) { border-color: var(--color-error); }
 @media (max-width: 767px) {
-  :root { --property-columns: repeat(2, minmax(0, 1fr)); }
   .property-layout { display: flex; flex-direction: column; }
   .property-list { flex: 1; min-height: 0; }
   .property-row > label { text-wrap: balance; }

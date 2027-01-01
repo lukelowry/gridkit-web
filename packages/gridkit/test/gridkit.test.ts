@@ -1,6 +1,6 @@
 import { defaultStudy, eventsOf } from 'formats';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { columnCount, type RunUpdate, type Solver } from 'solver';
+import { calls, columnCount, type RunUpdate, type Solver } from 'solver';
 import { emptyCase } from 'formats/test/inputs.ts';
 import { follow, openHere } from './gridkit.js';
 import { columnsOf, libraryCase, libraryPartition, libraryState, studyOf } from './studies.js';
@@ -61,7 +61,7 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
       expect(powers).toHaveLength(document.rows('devices').filter(row => row.value.class === 'Branch').length);
       expect(Math.max(...(await run.values(powers, { at: 0 }, signal())).map(Math.abs)), 'The branches carry power.').toBeGreaterThan(0.01);
       // Every row reads back as GridKit wrote it.
-      const [heading, ...recorded] = (await (await run.csv()).text()).trim().split('\n').map(row => row.split(','));
+      const [heading, ...recorded] = (await (await run.csv('model')).text()).trim().split('\n').map(row => row.split(','));
       expect(recorded).toHaveLength(rows);
       const native = [...voltages.keys()].map(id => heading!.indexOf(`Bus_${id}_Vm`));
       expect([...await later]).toEqual(native.map(column => Number(recorded[600]![column])));
@@ -72,37 +72,30 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
     } finally { await run.close(); }
   });
 
-  it('times a solve and writes IDA\'s diagnostics where the solver file asks, of a failed solve too, and neither where it does not', async () => {
+  it('says what IDA did of every solve: each start, each accepted step, and how it failed', async () => {
     const text = await libraryCase('IEEE39'), inputs = { outputs: [{ collection: 'buses', output: 'Vm' }], state: await libraryState('IEEE39') } as const;
-    const asked = { ...short, timing: true, ida_output_file: 'IEEE39.ida.json', events: [
-      { type: 'fault_on', time: 0.04, bus: 16, R: 0.001, X: 0.02 }, { type: 'fault_off', time: 0.06, bus: 16 }] };
-    const whole = follow(solver, studyOf(text, solver.models, asked, inputs).input);
+    const faulted = { ...short, events: [{ type: 'fault_on', time: 0.04, bus: 16, R: 0.001, X: 0.02 }, { type: 'fault_off', time: 0.06, bus: 16 }] };
+    const whole = follow(solver, studyOf(text, solver.models, faulted, inputs).input);
     try {
-      const { timing, ida } = await whole.ended.then(update => { completed(update); return update; });
-      expect(timing).toMatchObject({ completed: true, ida_trace: true, rel_tol: 1e-3 });
-      expect(timing!.segments.map(segment => [segment.start_time, segment.target_time])).toEqual([[0, 0.04], [0.04, 0.06], [0.06, 0.1]]);
-      expect(timing!.summary.integration.residual.calls).toBeGreaterThan(0);
-      expect(ida).toBe(true);
-      const { summary, segments, steps, sundials } = await whole.run.diagnostics(), taken = summary.integrator!.steps as number;
-      expect(sundials.version).toBe(solver.versions.SUNDIALS);
-      expect(segments.map(segment => [segment.start_time, segment.end_time, segment.flag.name])).toEqual([[0, 0.04, 'IDA_SUCCESS'], [0.04, 0.06, 'IDA_SUCCESS'], [0.06, 0.1, 'IDA_SUCCESS']]);
-      expect([taken, timing!.summary.steps]).toEqual([steps.step_end_time!.length, taken]);
-      expect(steps['counter_delta.integrator.residual_evals']!.reduce((sum, evals) => sum + evals, 0)).toBe(summary.integrator!.residual_evals);
-      expect(JSON.parse(await (await whole.run.ida()).text())).toMatchObject({ completed: true, segment_count: 3, summary });
+      // The recording holds the case alone.
+      expect(completed(await whole.ended).map(field => field.class)).toEqual(['Bus', 'Genrou']);
+      const { t, call, flag, step, steps, residual_calls, wall_seconds } = await whole.run.solverOutput(), rows = [...t!.keys()];
+      expect(rows.filter(row => call![row] === calls.restart).map(row => t![row])).toEqual([0, 0.04, 0.06]);
+      expect(flag!.every(flag => flag >= 0)).toBe(true);
+      const taken = rows.filter(row => call![row] === calls.solve), starts = taken.map(row => t![row]! - step![row]!);
+      expect(taken).toHaveLength(steps!.at(-1)!);
+      // Each row is a step, which starts no earlier than the one before it.
+      expect(starts).toEqual([...starts].sort((a, b) => a - b));
+      for (const counted of [steps, residual_calls, wall_seconds]) expect([...counted!]).toEqual([...counted!].sort((a, b) => a - b));
+      expect((await (await whole.run.csv('solver')).text()).trim().split('\n')).toHaveLength(1 + rows.length);
     } finally { await whole.run.close(); }
 
     // Too few steps to reach the first sample: what was done is still said.
-    const cut = follow(solver, studyOf(text, solver.models, { ...asked, max_steps: 3 }, inputs).input);
+    const cut = follow(solver, studyOf(text, solver.models, { ...short, max_steps: 3 }, inputs).input);
     try {
-      expect(await cut.ended).toMatchObject({ state: 'failed', timing: { completed: false }, ida: true });
-      expect(await cut.run.diagnostics()).toMatchObject({ completed: false, segments: [{ flag: { name: 'IDA_TOO_MUCH_WORK' } }] });
+      expect(await cut.ended).toMatchObject({ state: 'failed', solved: true, error: { message: expect.stringContaining('IDA_TOO_MUCH_WORK') } });
+      expect(await cut.run.solverOutput().then(({ flag, steps }) => [flag!.at(-1), steps!.at(-1)])).toEqual([-1, 3]);
     } finally { await cut.run.close(); }
-
-    const plain = follow(solver, studyOf(text, solver.models, short, inputs).input);
-    try {
-      expect(await plain.ended).toMatchObject({ state: 'completed', timing: null, ida: false });
-      await expect(plain.run.ida()).rejects.toMatchObject({ code: 'unavailable' });
-    } finally { await plain.run.close(); }
   });
 
   it('simulates exported function sources and signal buses', async () => {
@@ -139,7 +132,7 @@ describe('studies GridKit runs', { timeout: 300_000 }, () => {
     expect((await run.values(Int32Array.of(voltage), { row: 0 }, signal()))[0]).toBeGreaterThan(0.5);
     await run.close();
     const { tmax: _, ...refused } = input.solver, failed = follow(solver, { ...input, solver: refused });
-    expect((await failed.ended).error).toMatchObject({ code: 'simulation', message: expect.stringContaining('tmax') });
+    expect(await failed.ended).toMatchObject({ solved: false, error: { code: 'simulation', message: expect.stringContaining('tmax') } });
     expect(await (await failed.run.log()).text()).toContain('[ERROR]');
     await failed.run.close();
   });

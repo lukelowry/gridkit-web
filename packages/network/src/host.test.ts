@@ -145,6 +145,22 @@ it('frames the case again beside a dock that moves, unless its user moved the ca
   expect(view.fit).toHaveBeenCalledTimes(2);
 });
 
+it('frames the case along with a dock that moves, each fit once the one before it has applied', async () => {
+  const { host, shown } = testHost();
+  await host.show(canvas);
+  await settled();
+  const fit = held<object>();
+  view.fit.mockReturnValueOnce(fit.promise);
+  for (const right of [100, 200, 300]) {
+    shown.dock = { right, bottom: 0 };
+    host.layout();
+  }
+  expect(view.fit).toHaveBeenCalledTimes(2);
+  fit.resolve(view.camera);
+  await settled();
+  expect(view.fit).toHaveBeenCalledTimes(3);
+});
+
 it('leaves the view that a retry replaced', async () => {
   const opening = held<ReturnType<typeof fakeView>>(), { host } = testHost(), old = fakeView();
   mocks.create.mockReturnValueOnce(opening.promise);

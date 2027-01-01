@@ -16,6 +16,6 @@
     </div>
   </div>
 {:else}
-  <p class="property-empty">No {label.toLowerCase()}</p>
+  <p class="c-empty">No {label.toLowerCase()}</p>
 {/each}
 <style>textarea { font-family: var(--font-mono); }</style>

@@ -5,7 +5,7 @@ export { spreadOf, type Spread } from './spread.js';
 
 // Its elements, as people find them and as latkit's tables hold them.
 export { collectionLabel, elementLabel, labelOf, sameReference, type ClassRow } from './entries.js';
-export { dataset, refOf, rowsOf, tableOf, targetOfTable } from './tables.js';
+export { branchTable, dataset, refOf, rowsOf, tableOf, targetOfTable } from './tables.js';
 export { Views, type TableName } from './views.svelte.js';
 
 // Its signals: how each is named, measured and grouped.

@@ -11,7 +11,7 @@ const contents = async (blob: Blob | undefined) => unpack(new Uint8Array(await b
 it('gives a solver the files its solver file names, as they were when the run started', async () => {
   const state = stateFile('example.state.msgpack'), cut = partitionFile('example.partition.msgpack');
   const { study, inputs, plan } = await openStudy({ source: listed(state, cut), models: testModels,
-    file: { tmax: 5, events: [{ type: 'fault_off', time: 1, bus: 1 }], system_model_file: './example.case.msgpack', state_file: state.name, partition_file: cut.name, output_file: 'mine.csv', timing: true, ida_output_file: 'mine.ida.json', future: null } });
+    file: { tmax: 5, events: [{ type: 'fault_off', time: 1, bus: 1 }], system_model_file: './example.case.msgpack', state_file: state.name, partition_file: cut.name, output_file: 'mine.csv', outputs: [{ source: 'solver', output_file: 'mine.steps.csv', monitors: ['step'] }], future: null } });
   await inputs.state.read();
   await vi.waitFor(() => expect(runBlocker(study, inputs, plan)).toBe(''));
   const run = prepare(study, inputs, plan);
@@ -20,7 +20,7 @@ it('gives a solver the files its solver file names, as they were when the run st
   inputs.offer([stateFile('other.state.msgpack', { 1: { Vr: 0.5, Vi: 0 } })]);
   study.setField('tmax', 9);
   const { solver, files } = await run.prepare(testModels);
-  expect(solver).toEqual({ tmax: 5, events: [{ type: 'fault_off', time: 1, bus: 1 }], output_file: 'mine.csv', timing: true, ida_output_file: 'mine.ida.json', future: null,
+  expect(solver).toEqual({ tmax: 5, events: [{ type: 'fault_off', time: 1, bus: 1 }], output_file: 'mine.csv', outputs: [{ source: 'solver', output_file: 'mine.steps.csv', monitors: ['step'] }], future: null,
     system_model_file: 'study.case.msgpack', state_file: 'study.state.msgpack', partition_file: 'study.partition.msgpack', monitors: { Bus: { '*': ['Va', 'Vm'] } } });
   expect(Object.keys(files)).toEqual([solver.system_model_file, solver.state_file, solver.partition_file]);
   expect(await contents(files[solver.system_model_file as string])).toEqual(await contents(smallCase()));

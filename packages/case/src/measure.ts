@@ -18,16 +18,17 @@ export function outputMeasure(id: string): Measure {
 }
 /** Whether `basis` reads from the run's reference, as a change does. */
 export const referenced = (basis: Basis) => basis !== 'value';
+const isAngle = (unit: string | undefined) => unit === 'rad' || unit === 'deg';
 /** Angles and deviations from a zero reference have no percentage scale. */
 export function percentable(output: string, unit: string | undefined) {
-  return unit !== 'rad' && output !== outputIds.speedDeviation && derivedOutput(output)?.band === undefined;
+  return !isAngle(unit) && output !== outputIds.speedDeviation && derivedOutput(output)?.band === undefined;
 }
 /** What each basis is called, and why an output, by its unit, has none of it. */
 export const bases: Readonly<Record<Basis, { label: string; unavailable: (output: string, unit: string | undefined) => string }>> = {
   value: { label: 'Value', unavailable: () => '' },
   change: { label: 'Change', unavailable: () => '' },
   percent: { label: 'Percent change', unavailable: (output, unit) => percentable(output, unit) ? ''
-    : unit === 'rad' ? 'Percent change is unavailable for angles.' : 'Percent change is unavailable for deviations.' },
+    : isAngle(unit) ? 'Percent change is unavailable for angles.' : 'Percent change is unavailable for deviations.' },
 };
 export const measureUnit = (unit: string | undefined, basis: Basis) => basis === 'percent' ? '%' : unit ?? '';
 /** Whether `measure` rests at zero, so it reads either way from none: a change, or an output that rests there itself. */

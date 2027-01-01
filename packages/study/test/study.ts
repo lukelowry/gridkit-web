@@ -12,11 +12,15 @@ export const partitionFile = (name: string, leaf = 'All') => packedFile(name, { 
 /** The small case, as it is listed beside `files`. */
 export const listed = (...files: File[]) => pickedCases([smallCase(), ...files])[0]!;
 
-interface Options { readonly source?: LibraryCase; readonly file?: SolverFile; readonly opened?: OpenCase; readonly value?: unknown; readonly models?: Models; readonly mapped?: () => readonly WantedOutput[] }
+interface Options {
+  readonly source?: LibraryCase; readonly file?: SolverFile; readonly opened?: OpenCase; readonly value?: unknown; readonly models?: Models;
+  readonly mapped?: () => readonly WantedOutput[];
+}
 /** The small case open with the study its solver file `file` holds, closed with the test. */
 export async function openStudy({ source = listed(), file = defaultStudy({ case: source.name, state: source.inputs.state[0]?.reference }), value, models, mapped = () => [], ...options }: Options = {}) {
   const opened = options.opened ?? await openTestCase(value, models);
-  const study = new StudyEditor(opened, file), inputs = new StudyInputs(study, source), plan = new MonitorPlan(study, mapped);
+  const study = new StudyEditor(opened, file), inputs = new StudyInputs(study, source);
+  const plan = new MonitorPlan(study, mapped);
   onTestFinished(() => inputs.close());
   return { opened, study, inputs, plan, source };
 }

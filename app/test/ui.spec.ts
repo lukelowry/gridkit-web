@@ -4,7 +4,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import fixture from 'formats/test/small.case.json' with { type: 'json' };
 import { engineFile } from './fixtures/completed-run.js';
 import emptyFixture from './fixtures/empty.case.json' with { type: 'json' };
-import { addCurvePoint, smoothCurve, closeDialog, closeDock, openCurve, caseCommand, dockCommand, inputMenu, json, mappingMenu, mappingPicker, mappingRow, openDock, openFiles, closeMappings, editMapping, reload, showSection, showTable } from './app.js';
+import { addCurvePoint, smoothCurve, closeDialog, closeDock, openCurve, caseCommand, dockOpener, inputMenu, json, mappingMenu, mappingPicker, mappingRow, openDock, openFiles, closeMappings, editMapping, reload, showSection, showTable } from './app.js';
 
 async function openCase(page: Page, value: { readonly header: { readonly case_name: string }; readonly [key: string]: unknown } = fixture) {
   await openFiles(page, json('example.case.msgpack', value));
@@ -703,7 +703,6 @@ test('a phone-width layout keeps every control in view without sideways scrollin
   const view = (await page.getByRole('main').boundingBox())!;
   expect([view.x, view.width, view.y + view.height]).toEqual([0, 390, 844]);
   await expect(page.locator('.app-header').getByRole('button', { name: 'Download case', exact: true })).toHaveCount(0);
-  await expect(page.locator('.app-header').getByRole('button', { name: 'Dock', exact: true })).toBeInViewport({ ratio: 1 });
   await showCaseInfo(page);
   await expect(page.getByRole('button', { name: 'Download case', exact: true })).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Discard case', exact: true })).toHaveCount(0);
@@ -722,7 +721,11 @@ test('a phone-width layout keeps every control in view without sideways scrollin
     await expect(page.getByRole('button', { name: tab + ' options', exact: true })).toBeInViewport({ ratio: 1 });
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await dockCommand(page, 'Mappings', 'Close dock');
+  await closeDock(page);
+  // What opens it again is clear of the case's name.
+  await expect(dockOpener(page)).toBeInViewport({ ratio: 1 });
+  const named = (await caseMenu.boundingBox())!;
+  expect(named.x + named.width).toBeLessThanOrEqual((await dockOpener(page).boundingBox())!.x);
   await caseCommand(page, 'Settings');
   await expect(page.getByRole('combobox', { name: 'Theme', exact: true })).toBeInViewport();
   await page.getByRole('button', { name: 'Close settings' }).click();
@@ -735,6 +738,18 @@ test('a phone-width layout keeps every control in view without sideways scrollin
   await page.getByRole('gridcell', { name: 'North', exact: true }).dblclick();
   await expect(page.getByRole('dialog', { name: 'Bus 1' })).toBeVisible();
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true })).toBeInViewport();
+});
+
+test('text twice its size keeps the labels of Config whole and its controls in the dock', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await openCase(page);
+  const config = await openDock(page, 'Config');
+  await page.addStyleTag({ content: ':root { font-size: 200%; }' });
+  const edge = (await config.boundingBox())!, run = (await config.getByRole('button', { name: 'Run simulation', exact: true }).boundingBox())!;
+  expect(run.x + run.width).toBeLessThanOrEqual(edge.x + edge.width);
+  // Two lines at most: none is broken within a word.
+  expect(await config.locator('.property-row label').evaluateAll(labels => labels.every(label => label.clientHeight <= 2.5 * parseFloat(getComputedStyle(label).lineHeight)))).toBe(true);
 });
 
 test('keeps the case controls and partition details usable on narrow and short screens', async ({ page }) => {
@@ -974,26 +989,53 @@ test('state mappings survive changes of saved state', async ({ page }) => {
   await expect((await editMapping(page, 'Bus', 'Color')).getByRole('combobox', { name: 'Extents' })).toHaveValue('shown');
 });
 
-test('one dock toggle reopens the chosen tab before a run', async ({ page }) => {
+test('the options open a closed dock on the chosen tab, and close it', async ({ page }) => {
   await page.goto('./');
   await openFiles(page, json('example.case.msgpack', fixture));
-  const toggle = page.getByRole('button', { name: 'Dock', exact: true });
+  const opener = dockOpener(page);
   await expect(page.getByRole('banner').getByRole('button', { name: /^(Mappings|Results|Model)$/ })).toHaveCount(0);
-  await toggle.click();
+  const at = await opener.boundingBox();
+  await opener.click();
   const tabs = page.getByRole('tablist', { name: 'Dock' });
   await expect(tabs.getByRole('tab')).toHaveText(['Config', 'Results', 'Mappings', 'Model']);
   await expect(tabs.getByRole('tab', { selected: true })).toHaveText('Config');
   await tabs.getByRole('tab', { name: 'Results' }).click();
   await expect(page.getByText('No results', { exact: true })).toBeVisible();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-  await toggle.click();
-  await expect(tabs).toBeHidden();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-  await toggle.click();
+  // Docked right, the options of its tab are where the button that opened it was.
+  await expect(opener).toHaveCount(0);
+  expect(await page.getByRole('button', { name: 'Results options', exact: true }).boundingBox()).toEqual(at);
+  await closeDock(page);
+  await expect(opener).toBeVisible();
+  await opener.click();
   await expect(tabs.getByRole('tab', { selected: true })).toHaveText('Results');
   await expect(page.getByText('No results', { exact: true })).toBeVisible();
-  await toggle.click();
-  await expect(tabs).toBeHidden();
+  await closeDock(page);
+});
+
+test('the dock opens and closes from its edge with the network beside it, or at once with less motion', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await openCase(page);
+  await closeDock(page);
+  /** How much of the dock shows in each frame until it rests, and how far the network's edge is from its own. */
+  const watch = () => page.evaluate(() => new Promise<{ shown: number; gap: number }[]>(resolve => {
+    const dock = document.querySelector<HTMLElement>('.app-dock')!, canvas = document.querySelector('canvas[aria-label="Network view"]')!, seen: { shown: number; gap: number }[] = [];
+    const from = dock.hidden;
+    requestAnimationFrame(function look() {
+      if (dock.classList.contains('moving')) {
+        const { left, width } = dock.getBoundingClientRect(), away = parseFloat(getComputedStyle(dock).getPropertyValue('--away')) / 100 * width;
+        seen.push({ shown: width - away, gap: Math.abs(left + away - canvas.getBoundingClientRect().right) });
+      }
+      if (dock.hidden === from || dock.classList.contains('moving')) requestAnimationFrame(look); else resolve(seen);
+    });
+  }));
+  for (const act of [() => dockOpener(page).click(), () => closeDock(page)]) {
+    const [seen] = await Promise.all([watch(), act()]), sizes = seen.map(({ shown }) => shown);
+    expect(new Set(sizes).size).toBeGreaterThan(3);
+    expect(Math.max(...seen.map(({ gap }) => gap))).toBeLessThan(1);
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const act of [() => dockOpener(page).click(), () => closeDock(page)]) expect((await Promise.all([watch(), act()]))[0]).toEqual([]);
 });
 
 test('mappings expand inline and each dock section offers its own properties', async ({ page }) => {
@@ -1005,11 +1047,10 @@ test('mappings expand inline and each dock section offers its own properties', a
   await expect(page.getByRole('menu')).toHaveCount(0);
   await expect(id.getByRole('button', { name: /column options$/ })).toHaveCount(0);
   await closeDock(page);
-  const toggle = page.getByRole('button', { name: 'Dock', exact: true });
+  const opener = dockOpener(page);
+  await expect(opener).not.toHaveAttribute('aria-haspopup');
   await expect(page.getByRole('button', { name: 'Scales', exact: true })).toHaveCount(0);
   const dock = await openDock(page, 'Mappings');
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-  await expect(toggle).not.toHaveAttribute('aria-haspopup');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const buses = dock.getByRole('group', { name: 'Bus', exact: true });
   const branches = dock.getByRole('group', { name: 'Branch', exact: true });
@@ -1018,10 +1059,9 @@ test('mappings expand inline and each dock section offers its own properties', a
   const branchAdd = branches.getByRole('button', { name: 'Add new mapping, Branch' });
   await expect(page.getByRole('tab', { name: 'Mappings' })).toBeFocused();
   await expect(dock.getByRole('heading')).toHaveText(['Bus', 'Branch']);
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await closeDock(page);
   await expect(dock).toHaveCount(0);
-  await toggle.click();
+  await opener.click();
   await branchAdd.click();
   const branchPicker = branches.getByRole('dialog', { name: 'Add new mapping, Branch' });
   await expect(branchPicker.getByRole('button', { name: /^Width/ })).toBeVisible();

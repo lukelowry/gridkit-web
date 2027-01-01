@@ -1,7 +1,7 @@
 import config from '../public/config.json' with { type: 'json' };
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { small, completedRun, runs } from './fixtures/completed-run.js';
-import { addCurvePoint, closeDialog, json, openCurve, openFiles, plotMenu, plotScale, plotSignal, smoothCurve, runCase } from './app.js';
+import { addCurvePoint, closeDialog, closeDock, json, openCurve, openFiles, plotMenu, plotScale, plotSignal, smoothCurve, runCase } from './app.js';
 import type { MonitorSettings } from 'monitor';
 
 /** Closes a scale, and the menu it opened from. */
@@ -77,7 +77,7 @@ for (const edge of [false, true]) test('monitor and network mirror hover and cli
   await page.setViewportSize({ width: 1440, height: 900 });
   const panel = await openResults(page, edge), plot = panel.locator('canvas'), network = page.getByLabel('Network view', { exact: true });
   const readout = panel.getByLabel('Hovered series', { exact: true });
-  const controls = [panel.getByRole('slider', { name: 'Simulation time' }), panel.getByLabel('Current simulation time'), panel.getByRole('button', { name: 'Play', exact: true }), panel.getByRole('combobox', { name: 'Playback speed' })];
+  const controls = [panel.getByRole('slider', { name: 'Simulation time' }), panel.getByLabel('Current simulation time'), panel.getByRole('button', { name: 'Play', exact: true })];
   const before = await Promise.all(controls.map(control => control.boundingBox()));
   const point = await drawnPoint(plot, edge ? 'red' : 'blue'), identity = edge ? 'Branch line-1' : 'Bus 2';
   await page.mouse.move(...point);
@@ -283,25 +283,27 @@ test('the dock reserves space on the right and at the bottom', async ({ page }) 
   expect(header.x + header.width).toBe(dock.x);
   const tabs = page.getByRole('tablist', { name: 'Dock' });
   const clock = panel.getByLabel('Current simulation time');
-  const signal = panel.getByRole('button', { name: /^Plot Color: / });
   const play = panel.getByRole('button', { name: 'Play', exact: true });
   const slider = panel.getByRole('slider', { name: 'Simulation time' });
-  const speed = panel.getByRole('combobox', { name: 'Playback speed' });
+  const options = panel.getByRole('button', { name: 'Results options' });
+  const buttons = panel.getByRole('button', { name: /^(Plot|Summary)\b/ });
   const aligned = async () => {
     const banner = await box(page.getByRole('banner'));
     const toolbar = await box(panel.locator('.dock-toolbar'));
     expect(toolbar.height).toBe(banner.height);
     await expect(clock).toHaveText(/^\d+\.\d{2}\b/);
-    const [picker, time, start, rail, rate] = await Promise.all([box(signal), box(clock), box(play), box(slider), box(speed)]);
+    const [start, rail, time] = await Promise.all([box(play), box(slider), box(clock)]);
     const middle = (rect: typeof dock) => rect.y + rect.height / 2;
-    expect(middle(time)).toBeCloseTo(middle(picker), 0);
-    expect(time.x).toBeGreaterThan(picker.x + picker.width);
-    const bounds = await box(panel);
-    expect(bounds.x + bounds.width - time.x - time.width).toBeLessThanOrEqual(16);
-    expect(middle(start)).toBeCloseTo(middle(rail), 0);
-    expect(middle(rate)).toBeCloseTo(middle(rail), 0);
+    for (const control of [start, time]) expect(middle(control)).toBeCloseTo(middle(rail), 0);
     expect(start.x + start.width).toBeLessThanOrEqual(rail.x);
-    expect(rail.x + rail.width).toBeLessThanOrEqual(rate.x);
+    expect(rail.x + rail.width).toBeLessThanOrEqual(time.x);
+    const bounds = await box(panel);
+    // What the plot shows is chosen down the right of it, in line with the options.
+    const { x, width } = await box(options), down = await Promise.all((await buttons.all()).map(box));
+    expect(down).toHaveLength(5);
+    expect(down.map(button => [button.x, button.width])).toEqual(down.map(() => [x, width]));
+    expect(down.map(({ y }) => y)).toEqual(down.map(({ y }) => y).sort((a, b) => a - b));
+    expect(time.x + time.width).toBeLessThanOrEqual(x);
     expect(bounds.y + bounds.height - rail.y - rail.height).toBeCloseTo(4, 0);
     for (const tab of await tabs.getByRole('tab').all()) {
       const { y, height } = await box(tab);
@@ -313,14 +315,18 @@ test('the dock reserves space on the right and at the bottom', async ({ page }) 
   expect(network.x + network.width).toBe(dock.x);
   const canvas = page.getByLabel('Network view', { exact: true });
   await expect(panel.getByRole('button', { name: /^Pin / })).toHaveCount(0);
-  const options = panel.getByRole('button', { name: 'Results options' });
+  const offered = () => panel.getByRole('menu', { name: 'Results options', exact: true }).locator('.c-action__label').allTextContents();
   await options.press('ArrowDown');
+  const beside = await offered();
   await panel.getByRole('menuitem', { name: 'Dock bottom' }).press('Enter');
   await expect(panel).toHaveClass(/bottom/);
   await aligned();
   await expect(clock).toHaveText(/^\d+\.\d{2} \/ \d+\.\d{2} s$/);
   await expect(options).toBeFocused();
   await options.click();
+  // Whichever side it is on, it offers the same.
+  expect(await offered()).toEqual(['Dock right', ...beside.slice(1)]);
+  for (const name of ['Dock right', 'Close dock']) await expect(panel.getByRole('menuitem', { name })).toBeInViewport({ ratio: 1 });
   await panel.getByRole('menuitem', { name: 'Dock right' }).click();
   await expect(panel).toHaveClass(/right/);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -328,14 +334,19 @@ test('the dock reserves space on the right and at the bottom', async ({ page }) 
   await expect.poll(async () => (await box(panel)).y - await bottom(canvas)).toBe(0);
   await aligned();
   await options.click();
-  await expect(panel.getByRole('menuitem', { name: 'Dock right' })).toHaveCount(0);
-  await panel.getByRole('menuitem', { name: 'Collapse dock' }).click();
-  await expect(panel.locator('canvas')).toBeHidden();
-  await expect.poll(async () => (await box(panel)).y - await bottom(canvas)).toBe(0);
-  await page.getByRole('tab', { name: 'Results' }).click();
-  await expect(panel.locator('canvas')).toBeVisible();
-  const workspaceBottom = await bottom(panel);
-  await page.getByRole('button', { name: 'Dock', exact: true }).click();
+  // There is one place for it here.
+  expect(await offered()).toEqual(beside.slice(1));
+  await page.keyboard.press('Escape');
+  const workspaceBottom = await bottom(panel), { height } = await box(panel);
+  // It closes at the height it has.
+  const heights = page.locator('.app-dock').evaluate((dock: HTMLElement) => new Promise<number[]>(resolve => {
+    const seen = new Set<number>();
+    requestAnimationFrame(function look() {
+      if (dock.checkVisibility()) { seen.add(dock.offsetHeight); requestAnimationFrame(look); } else resolve([...seen]);
+    });
+  }));
+  await closeDock(page);
+  expect(await heights).toEqual([height]);
   await expect(panel).toBeHidden();
   await expect.poll(() => bottom(canvas)).toBe(workspaceBottom);
 });
@@ -423,10 +434,13 @@ test('the monitor options set how the plot draws over the deployment defaults, a
 test('playback speed opens once the run has ended', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const panel = await openResults(page);
-  const speed = panel.getByRole('combobox', { name: 'Playback speed' });
+  const options = panel.getByRole('button', { name: 'Results options' }), speed = panel.getByRole('menuitem', { name: /^Playback speed/ });
+  await options.click();
   await expect(speed).toBeEnabled();
-  await speed.selectOption({ label: '2×' });
-  await expect(speed).toHaveValue('2');
+  await speed.click();
+  await page.getByRole('menuitemradio', { name: '2×', exact: true }).click();
+  await options.click();
+  await expect(speed).toContainText('2×');
 });
 
 test('the plot measures each series from its value at the reference', async ({ page }) => {

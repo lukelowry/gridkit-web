@@ -1,4 +1,5 @@
 import type { Follow } from 'latkit';
+import type { Recordable } from 'run';
 import type { TimeRange } from 'solver';
 import type { MonitorOptions } from './options.js';
 import { scaleKey, type Trace } from './trace.js';
@@ -13,7 +14,7 @@ export interface Viewport {
 }
 
 /** What a trace and the settings ask of its axes: the limits set, and how the times follow; a quantity across follows none. */
-function framing({ x, y, basis }: Trace, { follow, windowSeconds, xRange, yRange }: MonitorOptions, timeline: TimeRange) {
+function framing({ x, y, basis }: Trace<Recordable>, { follow, windowSeconds, xRange, yRange }: MonitorOptions, timeline: TimeRange) {
   const across = scaleKey({ quantity: x, basis: 'value' });
   return { x: { across, limits: xRange?.[across] ?? null, ...!x && { times: { follow, windowSeconds } } },
     y: yRange?.[scaleKey({ quantity: y, basis })] ?? (y ? null : timeline) };
@@ -24,7 +25,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export class PlotCamera {
   /** A new one commands the view. */
   commanded = $state.raw<Viewport>();
-  #trace: Trace | undefined;
+  #trace: Trace<Recordable> | undefined;
   #framing: ReturnType<typeof framing> | undefined;
   /** Where a gesture last left the view. */
   #left: Viewport | null = null;
@@ -34,7 +35,7 @@ export class PlotCamera {
   get opening(): Viewport { return this.#left ?? this.commanded ?? { x: this.run.timeline, y: null }; }
 
   /** Frames `trace` where it or its settings changed. What a gesture left of the axis across stays unless that axis changed. */
-  frame(trace: Trace, options: MonitorOptions) {
+  frame(trace: Trace<Recordable>, options: MonitorOptions) {
     const next = framing(trace, options, this.run.timeline), last = this.#framing;
     if (trace === this.#trace && same(next, last)) return;
     this.#trace = trace;

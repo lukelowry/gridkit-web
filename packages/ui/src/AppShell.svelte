@@ -4,7 +4,7 @@
 
   let { header, dock, children, busy = false }: {
     header?: Snippet | undefined;
-    /** One app-dock element on the right or bottom edge. */
+    /** One app-dock element on the right or bottom edge, and the app-dock-open button that opens it while it is closed. */
     dock?: Snippet | undefined;
     children: Snippet;
     busy?: boolean;
@@ -47,10 +47,11 @@
   .app-shell > :global(.app-dock) { position: relative; z-index: 2; min-inline-size: 0; min-block-size: 0; }
   .app-shell > :global(.app-dock.right) { grid-row: 1 / -1; grid-column: -2; z-index: 3; }
   .app-shell > :global(.app-dock.bottom) { grid-row: 2; grid-column: 1 / -1; align-self: end; }
+  /* Where the options of a dock on the right are, so they stay put as it opens. */
+  .app-shell > :global(.app-dock-open) { grid-row: 1; grid-column: -2; place-self: center end; margin-inline-end: var(--spacing-xs); z-index: 2; }
   .app-header {
     position: relative;
-    grid-row: 1; grid-column: 1 / -2; display: grid; grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center; gap: var(--spacing-sm) var(--spacing-lg); min-inline-size: 0;
+    grid-row: 1; grid-column: 1 / -2; display: flex; align-items: center; min-inline-size: 0;
     min-block-size: var(--workspace-header-height); padding-inline: var(--header-inset) var(--spacing-md);
     background: var(--color-chrome); z-index: 3;
   }
@@ -67,9 +68,10 @@
     .app-shell:not(.app-shell--welcome) { padding: 0 0 var(--safe-bottom); }
     .app-header {
       padding: calc(var(--spacing-xs) + var(--safe-top)) calc(var(--spacing-sm) + var(--safe-right))
-        var(--spacing-xs) calc(var(--header-inset) + var(--safe-left)); gap: var(--spacing-xs); }
+        var(--spacing-xs) calc(var(--header-inset) + var(--safe-left)); }
     .app-shell:not(.app-shell--welcome) > main { padding-inline: var(--safe-left) var(--safe-right); }
     /* Without the frame's insets, the side dock keeps its own, as the header does. */
     .app-shell > :global(.app-dock.right) { padding: var(--safe-top) var(--safe-right) 0 0; background: var(--color-chrome); }
+    .app-shell > :global(.app-dock-open) { margin: var(--safe-top) calc(var(--spacing-xs) + var(--safe-right)) 0 0; }
   }
 </style>

@@ -3,7 +3,7 @@ import { observeViewport, viewportBounds } from './viewport.js';
 type FloatingOrigin = HTMLElement | { readonly x: number; readonly y: number };
 
 /** Tracks only an open overlay; resize, content and scroll changes share one scheduled layout pass. */
-export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, align: 'start' | 'end' | 'side') {
+export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, align: 'start' | 'center' | 'end' | 'side') {
   let frame = 0, stop: (() => void) | undefined;
   let lastWidth = 0, lastHeight = 0;
   const set = (key: 'maxWidth' | 'maxHeight' | 'left' | 'top', value: number) => {
@@ -24,10 +24,15 @@ export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, 
     const { width, height: desired } = popup.getBoundingClientRect();
     const anchor = origin();
     let left: number, top: number, room = Math.max(0, viewport.height - margin * 2);
-    if (align === 'side' && anchor instanceof HTMLElement) {
-      const bounds = anchor.getBoundingClientRect(), parent = anchor.closest('[popover]')!;
-      const panel = parent.getBoundingClientRect();
-      const right = rightEdge - panel.right, leftRoom = panel.left - leftEdge;
+    /** Whether it fits whole beside `anchor`, and neither under nor over it. */
+    function besides({ left, right, top, bottom }: DOMRect) {
+      return Math.max(bottomEdge - bottom, top - topEdge) - gap < desired && desired <= room && Math.max(rightEdge - right, left - leftEdge) - gap >= width;
+    }
+    if (anchor instanceof HTMLElement && (align === 'side' || !anchor.closest('[popover]') && besides(anchor.getBoundingClientRect()))) {
+      // A row's menu opens against the menu the row is in; a button's, clear of the button.
+      const bounds = anchor.getBoundingClientRect(), parent = anchor.closest('[popover]'), space = parent ? 0 : gap;
+      const panel = (parent ?? anchor).getBoundingClientRect();
+      const right = rightEdge - panel.right - space, leftRoom = panel.left - space - leftEdge;
       const below = bottomEdge - panel.bottom, above = panel.top - topEdge;
       if (Math.max(right, leftRoom) < width && Math.max(below, above) >= desired) {
         // Keep both menus readable when a narrow viewport has room to stack them.
@@ -37,10 +42,10 @@ export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, 
         top = down ? panel.bottom : panel.top - Math.min(room, desired);
       } else {
         // Continue in the same direction while there is room to keep the parent menus visible.
-        const previous = parent.parentElement?.closest('[popover]')?.getBoundingClientRect();
+        const previous = parent?.parentElement?.closest('[popover]')?.getBoundingClientRect();
         const openingLeft = previous && panel.right <= previous.left + 1;
         const toRight = right >= width ? !openingLeft || leftRoom < width : right >= leftRoom;
-        left = toRight ? panel.right : panel.left - width;
+        left = toRight ? panel.right + space : panel.left - space - width;
         top = bounds.top;
       }
     } else if (anchor instanceof HTMLElement) {
@@ -49,7 +54,7 @@ export function trackFloating(popup: HTMLElement, origin: () => FloatingOrigin, 
       const above = Math.max(0, bounds.top - gap - topEdge);
       const down = below >= desired || below >= above;
       room = Math.min(room, down ? below : above);
-      left = align === 'end' ? bounds.right - width : bounds.left;
+      left = bounds.left + (bounds.width - width) * { start: 0, center: 0.5, end: 1, side: 0 }[align];
       top = down ? bounds.bottom + gap : bounds.top - gap - Math.min(desired, room);
     } else {
       left = anchor.x + width > rightEdge ? anchor.x - width : anchor.x;

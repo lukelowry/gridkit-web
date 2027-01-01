@@ -9,7 +9,7 @@
     "./test/*": "./test/*"
   },
   "dependencies": {
-    "@birchfieldresearchgroup/gridkit-wasm": "https://github.com/BirchfieldResearchGroup/gridkit-dist/releases/download/v0.3.0-L2/gridkit-wasm.tgz",
+    "@birchfieldresearchgroup/gridkit-wasm": "https://github.com/BirchfieldResearchGroup/gridkit-dist/releases/download/v0.3.0-L3/gridkit-wasm.tgz",
     "formats": "workspace:*",
     "solver": "workspace:*"
   }

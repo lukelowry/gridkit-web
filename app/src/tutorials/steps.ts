@@ -14,7 +14,7 @@ import type { Workspace } from '../workspace.svelte.js';
 export interface Step {
   /** The controls that lead to it, by what each is marked with. Without any the whole network shows. */
   readonly marks: readonly string[];
-  /** What to use: the control's name after what leads to it, its menus, or the Dock button and the control's tab. */
+  /** What to use: the control's name after what leads to it, its menus, or the dock and the control's tab. */
   readonly path: readonly string[];
   /** A gesture or observation that the path alone does not convey. */
   readonly text?: string;

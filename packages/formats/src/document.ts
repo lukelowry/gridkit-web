@@ -122,8 +122,10 @@ export class CaseDocument {
   busColumn(field: string): Float64Array | undefined {
     return Object.hasOwn(this.#file.coordinates, field) ? this.#file.coordinates[field] : undefined;
   }
-  /** The rows of the buses each branch joins, in branch order, past every row where one is missing. */
-  get ends() { const { from, to } = this.#file; return { from, to }; }
+  /** The rows of the two buses each device joins, by class, for the classes whose devices join two. */
+  get ends() { return this.#file.ends; }
+  /** The row of the bus each device is at, by class, for the classes whose devices are at one. */
+  get terminals() { return this.#file.terminals; }
   /** Whether the case places any bus on the earth. */
   get geographic() { return this.busColumn('placement.geographic.longitude')!.some(Number.isFinite); }
 

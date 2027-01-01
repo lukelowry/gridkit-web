@@ -3,7 +3,7 @@ import { identifiers, rowsByIdentifier, type Collection } from './elements.js';
 import { observe, type FieldGroup, type Observed } from './fields.js';
 import { record, type JsonObject } from './json.js';
 import { Reader, type Bytes } from './messagepack.js';
-import { branch, nominalVoltage } from './network.js';
+import { branch, nominalVoltage, terminal } from './network.js';
 
 /** The GridKit case format. */
 export interface Bus extends JsonObject {
@@ -38,14 +38,22 @@ export interface Details {
   readonly baseVA: number;
 }
 
+/** The rows of the two buses each device of a class joins, in the class's order, past every row where one is missing. */
+export interface Ends {
+  readonly from: Uint32Array;
+  readonly to: Uint32Array;
+}
+
 /** What opening a case reads of its file, to give a `CaseDocument` in any thread. Its rows stay packed, each found by its offset. */
 export interface FileIndex extends CaseKeys {
   bytes: Bytes;
   offsets: Record<Collection, Uint32Array>;
   names: Record<Collection, (string | null)[]>;
   coordinates: Record<string, Float64Array>;
-  from: Uint32Array;
-  to: Uint32Array;
+  /** By class, for the classes whose devices join two buses. */
+  ends: ReadonlyMap<string, Ends>;
+  /** The row of the bus each device is at, by class, for the classes whose devices are at one. */
+  terminals: ReadonlyMap<string, Uint32Array>;
 }
 
 const [longitude, latitude, x, y] = ['geographic.longitude', 'geographic.latitude', 'network.x', 'network.y'].map(axis => 'placement.' + axis) as
@@ -59,6 +67,9 @@ interface ClassRows {
   readonly ports: Map<string, Observed>;
   readonly params: Map<string, Observed>;
   readonly texts: Map<string, Set<string>>;
+  /** The numbers of the two buses each row joins, in turn. */
+  readonly ends: number[];
+  readonly terminals: number[];
 }
 interface Section {
   readonly offsets: Uint32Array;
@@ -68,15 +79,13 @@ interface Section {
   readonly supplied: Map<number, string>;
   readonly classes: Map<string, ClassRows>;
   readonly coordinates: Record<string, Float64Array>;
-  /** The two bus numbers of each branch in turn. */
-  readonly ends: number[];
 }
 
 function indexRows(reader: Reader, collection: Collection): Section {
   const count = reader.list(), identifier = identifiers[collection], columns = collection === 'buses' ? [longitude, latitude, x, y, nominalVoltage] : [];
   const section: Section = { offsets: new Uint32Array(count + 1), nativeIds: [], names: [], supplied: new Map(), classes: new Map(),
-    coordinates: Object.fromEntries(columns.map(name => [name, new Float64Array(count).fill(NaN)])), ends: [] };
-  const { offsets, nativeIds, names, supplied, classes, coordinates, ends } = section;
+    coordinates: Object.fromEntries(columns.map(name => [name, new Float64Array(count).fill(NaN)])) };
+  const { offsets, nativeIds, names, supplied, classes, coordinates } = section;
   let row = 0;
 
   function place(own: ClassRows['own'], axes: readonly [string, string], point: readonly [number, number]) {
@@ -110,20 +119,20 @@ function indexRows(reader: Reader, collection: Collection): Section {
       if (id === undefined || Number.isNaN(id)) throw new Error(`Expected ${identifier}.`);
       if (!kind) throw new Error('Expected class.');
       let group = classes.get(kind);
-      if (!group) classes.set(kind, group = { rows: [], own: new Map(), ports: new Map(), params: new Map(), texts: new Map() });
+      if (!group) classes.set(kind, group = { rows: [], own: new Map(), ports: new Map(), params: new Map(), texts: new Map(), ends: [], terminals: [] });
       group.rows.push(row);
       names.push(name);
       if (name !== null) observe(group.own, 'name', 'text');
 
-      const first = ends.length, joins = collection === 'devices' && kind === branch.target.class;
-      if (joins) ends.push(NaN, NaN);
+      const first = (group.rows.length - 1) * 2;
       for (const at of ports) {
         reader.at = at;
         for (let n = reader.map(); n > 0; n--) {
-          const port = reader.key(), end = joins ? branch.ports.indexOf(port as 'bus1') : -1;
+          const port = reader.key(), end = branch.ports.indexOf(port as 'bus1');
           observe(group.ports, port, 'reference');
-          if (end < 0) reader.skip();
-          else ends[first + end] = reader.number();
+          if (end >= 0) group.ends[first + end] = reader.number();
+          else if (port === terminal) group.terminals[group.rows.length - 1] = reader.number();
+          else reader.skip();
         }
       }
       if (params) {
@@ -218,9 +227,14 @@ export function indexCase(bytes: Bytes): FileIndex {
 
   const rows = rowsByIdentifier(buses.nativeIds);
   // A bus that is missing or ambiguous is past every row.
-  const endsAt = (end: 0 | 1) => Uint32Array.from({ length: devices.ends.length / 2 }, (_, i) => rows.get(devices.ends[i * 2 + end]!) ?? -1);
+  const rowAt = (number: number | undefined) => rows.get(number!) ?? -1;
+  const endsAt = ({ rows: { length }, ends }: ClassRows, end: 0 | 1) => Uint32Array.from({ length }, (_, i) => rowAt(ends[i * 2 + end]));
+  const joining = [...devices.classes].filter(([, { ports }]) => branch.ports.every(port => ports.has(port)));
+  const single = [...devices.classes].filter(([, { ports }]) => ports.has(terminal));
   return {
-    bytes, info: info as unknown as FileIndex['info'], keys, observed, coordinates: buses.coordinates, from: endsAt(0), to: endsAt(1),
+    bytes, info: info as unknown as FileIndex['info'], keys, observed, coordinates: buses.coordinates,
+    ends: new Map(joining.map(([name, group]) => [name, { from: endsAt(group, 0), to: endsAt(group, 1) }])),
+    terminals: new Map(single.map(([name, { rows: { length }, terminals }]) => [name, Uint32Array.from({ length }, (_, i) => rowAt(terminals[i]))])),
     offsets: { buses: buses.offsets, devices: devices.offsets, signals: signals.offsets },
     names: { buses: buses.names, devices: devices.names, signals: signals.names },
   };

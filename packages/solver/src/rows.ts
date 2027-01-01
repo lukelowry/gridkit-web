@@ -98,7 +98,6 @@ export class RowStore {
     for (let i = 0; i < rows.length; i += stride) {
       const t = rows[i]!;
       if (!Number.isFinite(t)) throw new SolverError('output', 'The recording has an invalid time.');
-      if (t < end) throw new SolverError('output', 'The recording\'s times are not ordered.');
       this.#times[previous.rows + i / stride] = end = t;
     }
     for (let row = previous.rows, at = 1; row < total;) {
@@ -192,7 +191,7 @@ export class RowStore {
     return out;
   }
 
-  /** Last row at or before the time, clamped to the start of this revision. */
+  /** Last row at or before the time, clamped to the start of this revision, of rows in the order of their times. */
   rowAt(view: Extent, at: number) {
     if (!view.rows || at < view.start) return 0;
     if (at >= view.end) return view.rows - 1;

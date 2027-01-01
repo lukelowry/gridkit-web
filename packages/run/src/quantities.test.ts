@@ -5,7 +5,7 @@ import { testModels } from 'formats/test/models.ts';
 import type { RecordedFields } from 'solver';
 import { expect, it } from 'vitest';
 import ieee39 from '../../../library/cases/IEEE39/IEEE39.case.json';
-import { columnOf, groupsOf, groupTable, outputsByTarget, overlap, quantitiesOf } from './quantities.js';
+import { branchesOf, columnOf, groupsOf, groupTable, outputsByTarget, overlap, quantitiesOf } from './quantities.js';
 
 const quantities = (value: unknown, fields: RecordedFields) => {
   const document = testDocument(parseCase(JSON.stringify(value)), testModels), all = quantitiesOf(document, fields);
@@ -36,6 +36,20 @@ it('lists buses first and derived outputs last, each named as its model names it
   expect(all.slice(-2).map(({ output, label, unit }) => [output, label, unit])).toEqual([['busFrequency', 'Bus frequency', 'Hz'], ['frequencyDeviation', 'Frequency deviation', 'Hz']]);
   expect(all.find(({ output }) => output === 'omega')).toMatchObject({ label: 'Rotor speed', count: generators.length });
   expect(new Set(all.map(({ key }) => key)).size).toBe(all.length);
+});
+
+it('holds what every class that joins two buses recorded in one table, and adds none where one class does', () => {
+  const [line] = ieee39.devices.filter(device => device.class === 'Branch'), at = ieee39.devices.indexOf(line!);
+  const devices = ieee39.devices.with(at, { ...line!, class: 'Vhvdc1' }), others = devices.filter(device => device.class === 'Branch').slice(0, 2).map(device => String(device.id));
+  const { all, document } = quantities({ ...ieee39, devices }, [
+    { class: 'Branch', variables: ['p1', 'q1'], ids: others }, { class: 'Vhvdc1', variables: ['p1'], ids: [String(line!.id)] }, { class: 'Bus', variables: ['Vm'], ids: ['1'] }]);
+  const branches = branchesOf(document, all), ids = [...others, String(line!.id)].map(id => document.find('devices', id)!.id);
+  expect(branches.map(({ table, output }) => [table.name, output])).toEqual([['branches', 'p1'], ['branches', 'q1']]);
+  const { table } = branches[0]!, columns = (output: number) => Object.fromEntries(table.ids.map((id, row) => [id, branches[output]!.columns[row]]));
+  expect(columns(0)).toEqual({ [ids[0]!]: 0, [ids[1]!]: 1, [ids[2]!]: 4 });
+  expect(columns(1)).toEqual({ [ids[0]!]: 2, [ids[1]!]: 3, [ids[2]!]: -1 });
+  const alone = quantities(ieee39, [{ class: 'Branch', variables: ['p1'], ids: [String(line!.id)] }]);
+  expect(branchesOf(alone.document, alone.all)).toEqual([]);
 });
 
 it('says which outputs each bus class records, and refuses an element the case does not hold', () => {

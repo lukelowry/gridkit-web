@@ -401,7 +401,7 @@
       </div>
     </div>
     {#if view && !total}
-      <p class="vt__empty" role="status" data-part="empty">{emptyText}</p>
+      <p class="c-empty vt__empty" role="status" data-part="empty">{emptyText}</p>
     {/if}
   </div>
 </div>
@@ -411,7 +411,7 @@
   /* Rows and the header grow with the text: a line, and room either side. */
   .vt { --vt-row-h: max(28px, calc(1lh + 9px)); position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--color-surface-1); color: var(--color-text-1); font: var(--type-compact); }
   .vt > .vt__measure { position: absolute; height: var(--vt-row-h); contain: strict; visibility: hidden; pointer-events: none; }
-  .vt__empty { position: sticky; left: 0; width: 100%; margin: 0; padding: calc(2 * var(--spacing-lg)) var(--spacing-lg); color: var(--color-text-3); text-align: center; }
+  .vt__empty { position: sticky; left: 0; width: 100%; padding: calc(2 * var(--spacing-lg)) var(--spacing-lg); text-align: center; }
   .vt__surface { position: relative; min-width: 100%; }
   .vt__menu { display: none; position: absolute; inset-inline-end: var(--spacing-xs); }
   @media (pointer: coarse) {

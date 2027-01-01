@@ -5,17 +5,18 @@ import { categoryNames, expression, extentOf } from 'mapping';
 import { controlsOf, legible, resolveControls, rgbOf, type RendererSettings } from 'renderer';
 import { switchingName, switchingTable } from 'run';
 import { recordedField } from 'solver';
+import { classOf } from './classes.js';
 import type { NetworkSettings } from './fields.js';
 import { geographyLayers, type Geography, type MapStyle } from './geography.js';
 import { drawnBy, stated, type Mapped, type Reading, type Recorded } from './mappings.js';
-import { ends, marks, marksOf, type Mark } from './marks.js';
+import { ends, marks, tableOfMark, type Mark } from './marks.js';
 import { partitioned } from './partition.js';
 import { labelOf, propertiesOf, type NetworkProperty } from './properties.js';
 import { earthOf, planeOf, type NetworkSite } from './site.js';
 import { fittedSizes, type NetworkLook } from './theme.js';
 
-/** The fields read of each table, in the order the tables are written: a branch names its buses. */
-export type Columns = ReadonlyMap<string, ReadonlySet<string>>;
+/** The fields read of each mark's elements, in the order they are written: a branch names its buses. */
+export type Columns = ReadonlyMap<Mark, ReadonlySet<string>>;
 /** The network as it is drawn: latkit's scene, and what its data must hold for it. */
 export interface Drawing {
   readonly scene: Scene;
@@ -69,8 +70,8 @@ function put(node: unknown, [key, ...rest]: readonly string[], value: unknown): 
   (next as Options)[key] = put((next as Options)[key], rest, value);
   return next;
 }
-const need = (columns: Map<string, Set<string>>, table: string, ...names: readonly string[]) => {
-  const held = columns.get(table) ?? columns.set(table, new Set()).get(table)!;
+const need = (columns: Map<Mark, Set<string>>, mark: Mark, ...names: readonly string[]) => {
+  const held = columns.get(mark) ?? columns.set(mark, new Set()).get(mark)!;
   for (const name of names) held.add(name);
 };
 const either = ([first, ...rest]: readonly Expr[]) => first && rest.reduce((any, next) => any.or(next), first);
@@ -85,24 +86,24 @@ export function draw(drawn: Drawn, { recorded, switching = false, geography }: B
   const grounds = [look.background, land, ocean].filter(color => color !== undefined), readable = (color: string) => legible([color], grounds, look.contrast)[0]!;
   const outOfService = v.outOfServiceColor || `rgba(${(rgbOf(readable(look.line)) ?? [128, 128, 128]).join(',')},0.7)`;
 
-  const caseColumns = new Map<string, Set<string>>(), stateColumns = new Map<string, Set<string>>(), memberships = new Set<string>();
+  const caseColumns = new Map<Mark, Set<string>>(), stateColumns = new Map<Mark, Set<string>>(), memberships = new Set<string>();
   const categories: Drawing['categories'][number][] = [];
   const installed = new Set(recorded?.map(({ table, output }) => table + ':' + output));
-  const holds: Recorded = (mark, output) => installed.has(marks[mark].table + ':' + recordedField(output));
+  const holds: Recorded = (mark, output) => installed.has(tableOfMark(document, mark) + ':' + recordedField(output));
   const sizes = fittedSizes(spread, theme, v.networkMinRadius);
   const position = earth ? ['placement.geographic.longitude', 'placement.geographic.latitude'] : ['placement.network.x', 'placement.network.y'];
   const levels = mapped.signals.buses.get(nominalVoltage)?.kind === 'number';
-  need(caseColumns, 'Bus', ...position, ...levels ? [nominalVoltage] : []);
+  need(caseColumns, 'buses', ...position, ...levels ? [nominalVoltage] : []);
 
   function markOf(mark: Mark): SceneMark {
-    const { name, table } = marks[mark], style: Options = v.styles[mark] ?? {}, over = [dataset, table] as [string, string];
+    const { name } = marks[mark], style: Options = v.styles[mark] ?? {}, table = tableOfMark(document, mark), over = [dataset, table] as [string, string];
     const [from, to] = ends.map(end => field(nominalVoltage).of(end));
     let options: Options = mark === 'buses'
       ? { vertices: over, position: position.map(name => '$' + name), marker: 'ellipse', ...sizes.radius && { radius: sizes.radius },
         ...levels && { priority: field(nominalVoltage) } }
       // A branch lies over others by its higher end's voltage.
       : { edges: over, ends, dash: false, ...sizes.width && { width: sizes.width }, ...levels && { priority: from!.max(to!) } };
-    if (mark === 'branches') need(caseColumns, table, ...ends);
+    if (mark === 'branches') need(caseColumns, mark, ...ends);
     options = { name: mark, label: null, pick: true, select: true, ...options, ...style };
 
     /** Where latkit finds a signal of this mark's elements. */
@@ -115,14 +116,17 @@ export function draw(drawn: Drawn, { recorded, switching = false, geography }: B
         // A branch is in what both its buses are.
         return mark === 'buses' ? bus : bus.of(ends[0]).and(bus.of(ends[1]));
       }
-      need(stated({ kind: 'field', field: id }) ? stateColumns : caseColumns, table, id);
+      const kind = classOf(id);
+      if (kind !== null) { need(caseColumns, mark, 'class'); return field('class').is(kind); }
+      need(stated({ kind: 'field', field: id }) ? stateColumns : caseColumns, mark, id);
       return id.startsWith('state.') ? field(id).from(['state', table]) : field(id);
     }
-    /** `mapping`, and what an element draws that its signal has no value for. */
+    /** `mapping`, and what an element draws that its signal has no value for. One of the case or a state leaves it as it is unmapped. */
     function valueOf(property: NetworkProperty, mapping: Reading, next: Reading | undefined, plain: unknown): ExprNode {
       const own = expression(mapping, read, look), missing = property.missing(theme);
-      if (stated(mapping)) return { fallback: [own, next ? valueOf(property, next, undefined, plain) : plain as ExprNode ?? missing] };
-      return sampledName(mapping.field) === null ? own : { fallback: [own, missing] };
+      if (sampledName(mapping.field) !== null) return { fallback: [own, missing] };
+      const without = next ? valueOf(property, next, undefined, plain) : plain as ExprNode | undefined ?? (stated(mapping) ? missing : undefined);
+      return without === undefined ? own : { fallback: [own, without] };
     }
     /** Whether each deviation drawn has gone its least share of the band it is drawn over. */
     const moved = new Map<string, Expr>();
@@ -148,8 +152,8 @@ export function draw(drawn: Drawn, { recorded, switching = false, geography }: B
       options = put(options, path, value) as Options;
       const palette = property.path === 'color' && mapping.kind === 'colormap' ? mapping.palette : null;
       if (palette && typeof palette === 'object' && palette.kind === 'categorical') {
-        const title = mapping.field === 'partition.name' ? 'Partition' : name;
-        options.legend = { title };
+        const classed = mapping.field === 'class', title = classed ? 'Class' : mapping.field === 'partition.name' ? 'Partition' : name;
+        if (!classed) options.legend = { title };
         categories.push({ title, names: categoryNames(palette) });
       }
     }
@@ -170,7 +174,7 @@ export function draw(drawn: Drawn, { recorded, switching = false, geography }: B
   // Latkit draws the first mark lowest: the map, its land under its lakes and lines, then the case, its buses on top.
   const under = layers.map(({ table, kind }): SceneMark => ({ ...kind === 'lines' ? { lines: table, width: 1 } : { areas: table, ...kind === 'water' && { color: look.ocean } },
     pick: false, theme: { focus: { dim: 1 } } }));
-  const own = marksOf(document).toReversed(), siteEarth = earthOf(site);
+  const own: readonly Mark[] = document.ends.size ? ['branches', 'buses'] : ['buses'], siteEarth = earthOf(site);
   const projection = v.defaultProjection === 'globe' ? 'globe' : 'mercator';
   const tilt = site.camera?.pitch, pitch = v.defaultProjection === 'tilt' ? tilt || 45 : projection === 'globe' && siteEarth.projection === 'globe' ? tilt ?? 0 : 0;
   const camera = pitch || tilt ? { ...site.camera, pitch } : site.camera;
@@ -191,7 +195,7 @@ export function draw(drawn: Drawn, { recorded, switching = false, geography }: B
   };
   return {
     scene, categories, space: earth ? projection : 'plane', ...camera && { camera },
-    tables: own.flatMap(mark => document.count(marks[mark].target) ? [[dataset, marks[mark].table]] : []),
+    tables: document.ids('buses').length ? own.map(mark => [dataset, tableOfMark(document, mark)]) : [],
     reads: { case: caseColumns, state: { of: state, columns: stateColumns }, partition: { of: partition, names: memberships } },
     failures: errors => errors.map(({ steps, path, reason }) => {
       const [root, index, ...rest] = steps ?? [], mark = root === 'marks' ? own[Number(index) - under.length] : undefined;

@@ -1,16 +1,16 @@
 import { fieldOf, monitorOf, referenced, targetOfTable, type SampledField } from 'case';
-import { targetKey, type CaseDocument, type ElementTarget, type WantedOutput } from 'formats';
+import { targetKey, type CaseDocument, type WantedOutput } from 'formats';
 import type { Scene, View } from 'latkit';
 import type { Look } from 'mapping';
 import type { Appearance, Preferences } from 'preferences';
 import { denseLines, type rendererFields } from 'renderer';
-import { isRecorded, recordableOf, type Grouping, type Quantity, type Reader, type Recordable, type RunSession } from 'run';
+import { isRecorded, isStep, recordableOf, stepOutputs, type Grouping, type Quantity, type Reader, type Recordable, type RunSession } from 'run';
 import type { TimeRange } from 'solver';
 import { untrack } from 'svelte';
 import { PlotCamera, type Viewport } from './camera.svelte.js';
 import { coloringOf, valuesOf } from './coloring.js';
 import { monitorOptions, type monitorFields, type MonitorOptions, type MonitorSettings } from './options.js';
-import { quantityOf, type Plot } from './plot.js';
+import { quantityOf, stepped, type ElementPlot, type Plot, type StepPlot } from './plot.js';
 import { plotScene, plotTokens, type PlotLook } from './scene.js';
 import { bandOf, colorScale, displayOf, individualLimit, keysOf, recordedOf, scaleKey, traced, traceOf, usual, type Chosen, type Trace, type TraceKeys } from './trace.js';
 
@@ -35,10 +35,10 @@ interface Asked { readonly trace: Trace; readonly by: Grouping | null; readonly 
  * holds the next, but nothing draws in place of an output that the run did not record.
  */
 export class Monitor {
-  /** Whether the plot is on screen: a run's time waits for the views that are. */
+  /** Whether what is shown of the run is on screen: its time waits for the views that are. */
   shown = $state(true);
   #keys = $state.raw<TraceKeys>(usual);
-  #drawn = $state.raw<{ readonly run: RunSession; readonly asked: Asked; readonly plot: Plot }>();
+  #drawn = $state.raw<{ readonly run: RunSession; readonly asked: Asked; readonly plot: ElementPlot }>();
   readonly #stop: () => void;
 
   constructor(private readonly of: MonitorOf, keys = usual) {
@@ -46,15 +46,17 @@ export class Monitor {
     this.#stop = $effect.root(() => {
       $effect(() => { const { run } = this; if (run) return this.#read(run); });
       // Many lines need more of the renderer's memory than the network does.
-      const dense = $derived(!!this.plot && !this.plot.band && quantityOf(this.plot).count > individualLimit);
+      const dense = $derived(!!this.plot && !stepped(this.plot) && !this.plot.band && quantityOf(this.plot).count > individualLimit);
       $effect(() => { if (dense) { denseLines(true); return () => denseLines(false); } });
     });
   }
   readonly run = $derived.by(() => this.of.run());
+  /** What is shown of the run: its plot, as each opens with, or the summary of its solve. */
+  view: 'plot' | 'summary' = $derived.by(() => { void this.run; return 'plot'; });
   /** What the run shown records, once it has recorded a row. */
   readonly quantities: readonly Quantity[] = $derived.by(() => this.run?.quantities ?? []);
   readonly #recordable = $derived.by(() => recordableOf(this.of.document()));
-  /** What it can plot: what is monitored, and what the run shown recorded. */
+  /** What it can plot: what is monitored, what the run shown recorded, and IDA's steps, which every run holds. */
   readonly outputs: readonly Recordable[] = $derived.by(() => {
     const recorded = new Map(this.quantities.map(quantity => [quantity.key, quantity])), monitored = this.of.monitored();
     const known = this.#recordable.flatMap(output => {
@@ -62,7 +64,7 @@ export class Monitor {
       recorded.delete(output.key);
       return quantity ?? (monitored.get(targetKey(targetOfTable(output.scope)))?.has(output.output) ? output : []);
     });
-    return [...known, ...recorded.values()];
+    return [...known, ...recorded.values(), ...stepOutputs];
   });
   readonly options: MonitorOptions = $derived.by(() => monitorOptions(this.of.preferences.value.plot));
   /** What is chosen of them. */
@@ -75,9 +77,15 @@ export class Monitor {
     return this.#recordable.filter(({ key }) => chosen.includes(key)).map(({ scope, output }) => ({ ...targetOfTable(scope), output: monitorOf(output) }));
   });
   /** Whether the run shown lacks `output`, which waits for the next. */
-  later(output: Recordable) { return !!this.run?.recorded && !isRecorded(output); }
+  later(output: Recordable) { return !!this.run?.recorded && !isStep(output) && !isRecorded(output); }
   /** What is to be drawn: the trace, once the run has recorded it. */
   readonly #recorded = $derived.by(() => recordedOf(this.trace));
+  /** The value of IDA's steps chosen, which is drawn in place of the recording once the run's are read. */
+  readonly #step = $derived.by(() => {
+    const { y } = this.trace;
+    return y && isStep(y) ? y : null;
+  });
+  readonly #steps = $derived.by((): StepPlot | null => this.#step && this.run?.steps ? { x: null, y: this.#step, color: null, basis: 'value' } : null);
   readonly display = $derived.by(() => this.#recorded ? displayOf(this.#recorded, this.options.display) : { canGroup: false, grouped: false, canFillToZero: false });
 
   // Each step repeats only what it reads, so a style asks nothing of the recording and commands no camera.
@@ -87,10 +95,13 @@ export class Monitor {
     return run && trace ? { trace, by: this.#by, reference: referenced(trace.basis) ? run.recording.reference : null } : null;
   });
   /** What is drawn. */
-  readonly plot = $derived.by(() => this.#drawn && this.#recorded && this.#drawn.run === this.run && this.run.recording.sources.length ? this.#drawn.plot : null);
+  readonly plot = $derived.by((): Plot | null => this.#steps
+    ?? (this.#drawn && this.#recorded && this.#drawn.run === this.run && this.run.recording.sources.length ? this.#drawn.plot : null));
   /** Whether something else is to be drawn once it is recorded. */
   readonly pending = $derived.by(() => {
     const { run } = this;
+    // IDA's steps are held once the run has ended and they are read.
+    if (run && this.#step) return !this.#steps && (run.busy || run.solved) && !run.error;
     return !!run && !run.recording.error && (this.plot ? this.#drawn!.asked !== this.#asked : run.recorded ? !!this.#recorded : run.busy);
   });
   readonly #camera = $derived.by(() => this.run && new PlotCamera(this.run));
@@ -98,13 +109,18 @@ export class Monitor {
   /** Reads `run`'s recording for as long as it is the one shown. */
   #read(run: RunSession) {
     const reader = run.recording.reader(), camera = untrack(() => this.#camera!);
-    $effect(() => { reader.shown = this.shown; });
+    $effect(() => { reader.shown = this.shown && this.view === 'plot'; });
     $effect(() => {
       const asked = this.#asked;
       if (asked) this.#want(reader, asked);
+      // IDA's steps are no part of the recording, and time waits for a reader that has yet to ask.
+      else if (this.#step) reader.want([]);
     });
+    $effect(() => { if (this.#step && run.solved) untrack(() => run.readSteps()); });
     $effect(() => {
       const asked = this.#asked, { options } = this, ready = reader.ready;
+      // IDA's steps are framed as they are read.
+      void this.#steps;
       untrack(() => {
         if (asked && ready && this.#drawn?.asked !== asked)
           this.#drawn = { run, asked, plot: { ...asked.trace, band: reader.band, baseHz: run.request.document.details.baseHz, timeline: run.timeline } };
@@ -115,8 +131,8 @@ export class Monitor {
   }
   #want(reader: Reader, { trace, by, reference }: Asked) {
     if (by) { reader.want([], untrack(() => bandOf(trace, by, this.quantities)), reference); return; }
-    const { x, y, color, basis } = trace, target: ElementTarget = targetOfTable(quantityOf(trace).scope);
-    const read = (quantity: Quantity | null, basis: Trace['basis']): SampledField[] => quantity ? [{ ...target, field: fieldOf({ output: quantity.output, basis }) }] : [];
+    const { x, y, color, basis } = trace, table = quantityOf(trace).scope;
+    const read = (quantity: Quantity | null, basis: Trace['basis']): SampledField[] => quantity ? [{ table, field: fieldOf({ output: quantity.output, basis }) }] : [];
     reader.want([...read(y, basis), ...read(x, 'value'), ...read(color, 'value')]);
   }
 

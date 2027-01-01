@@ -1,7 +1,7 @@
 import type { WantedOutput } from 'formats';
 import fixture from 'formats/test/small.case.json';
 import { expect, it, vi } from 'vitest';
-import { openState, outputsOf, testNetwork } from '../test/network.js';
+import { openState, outputsOf, testNetwork, withDc } from '../test/network.js';
 
 const partition = { name: 'Network', partitions: [{ name: 'East', internal: [1] }, { name: 'West', internal: [2] }] };
 const runOf = (outputs: Parameters<typeof outputsOf>[0]) => ({
@@ -11,7 +11,7 @@ const runOf = (outputs: Parameters<typeof outputsOf>[0]) => ({
 
 it('lists what each property of a mark is mapped by, and what it could be', async () => {
   const { network, row } = await testNetwork();
-  expect(network.groups.map(({ id, name, rows }) => [id, name, rows.length])).toEqual([['buses', 'Bus', 6], ['branches', 'Branch', 6]]);
+  expect(network.groups.map(({ id, name, rows }) => [id, name, rows.length])).toEqual([['buses', 'Bus', 6], ['branches', 'Branch', 7]]);
   // Voltage has no values until a run records it, so a bus is colored by what the case says.
   expect(row('buses/color')).toMatchObject({ label: 'Bus color', name: 'Color', mapping: { kind: 'colormap', field: 'params.kv', palette: 'voltage' }, unit: 'kV', remove: expect.any(Function) });
   expect(row('buses/radius')).toMatchObject({ label: 'Bus radius', mapping: null, reads: [], remove: null });
@@ -91,6 +91,29 @@ it('reads the extent of a signal where it is: in the run shown, or in the case',
   expect(row('buses/radius').values).toBe(values);
   const alone = await testNetwork();
   expect(await alone.row('buses/color').values.extent({ field: 'mon.Vm', magnitude: false, domain: 'all' }, signal)).toBeNull();
+});
+
+it('reads and records what branches are mapped by of every class that joins two buses', async () => {
+  const { signal } = new AbortController(), run = runOf({ branches: ['p1'] });
+  const { network, row } = await testNetwork({ source: { ...withDc, devices: [...withDc.devices, { ...withDc.devices[1]!, id: 'series', class: 'Scmov', params: { R: 0.5 } }] }, run });
+  row('branches/color').choose('mon.p1');
+  row('branches/width').choose('params.R');
+  expect(network.wanted).toEqual(['Vhvdc1', 'Branch', 'Scmov'].map(kind => ({ collection: 'devices', class: kind, output: 'p1' })));
+  expect(network.sampled).toContainEqual({ table: 'branches', field: 'p1' });
+  const { values } = row('branches/color');
+  await values.extent({ field: 'mon.p1', magnitude: false, domain: 'all' }, signal);
+  expect(run.extent).toHaveBeenCalledWith('branches', expect.objectContaining({ field: 'mon.p1' }), signal);
+  // The limits shown are of all that is drawn, whatever a class leaves out.
+  expect(await values.extent({ field: 'params.R', magnitude: false, domain: 'shown' }, signal)).toEqual([0.01, 0.5]);
+});
+
+it('offers the class of each element where a mark has several, and the devices at a bus', async () => {
+  type Row = Awaited<ReturnType<typeof testNetwork>>['row'];
+  const offered = (row: Row, key: string) => row(key).choices().flatMap(({ label, items }) => items.map(item => `${label} ${item.label}`)).filter(name => /^(Class|Devices) |class$/.test(name));
+  const alone = await testNetwork(), mixed = await testNetwork({ source: { ...withDc, buses: withDc.buses.map((bus, i) => i ? { ...bus, class: 'BusInfinite' } : bus) } });
+  expect([offered(alone.row, 'branches/color'), offered(alone.row, 'branches/dash'), offered(alone.row, 'buses/visible')]).toEqual([[], [], ['Devices Branch']]);
+  expect([offered(mixed.row, 'branches/color'), offered(mixed.row, 'branches/dash')]).toEqual([['Case class'], ['Class Branch', 'Class Vhvdc1']]);
+  expect(offered(mixed.row, 'buses/visible')).toEqual(['Class Bus', 'Class BusInfinite', 'Devices Branch', 'Devices Vhvdc1']);
 });
 
 it('drops what reads a partition as it is put away, and nothing else', async () => {

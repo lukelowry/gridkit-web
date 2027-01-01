@@ -1,6 +1,6 @@
 import { smallCase } from 'case/test/case.ts';
 import { packedFile } from 'formats/test/files.ts';
-import { rows } from 'solver/test/solver.ts';
+import { rows, solve } from 'solver/test/solver.ts';
 import { loadTestLatkit } from 'solver/test/latkit.ts';
 import { flushSync } from 'svelte';
 import type { Command, Submenu } from 'ui';
@@ -84,7 +84,7 @@ it('says what a run started from once the next would have it otherwise, and what
   await vi.waitFor(() => expect(session.blocker()).toBe(''));
   session.run();
   const engine = await run(), fields = [{ class: 'Bus', variables: ['Va', 'Vm'], ids: ['1', '2'] }];
-  engine.hear({ kind: 'fields', fields });
+  engine.hear({ kind: 'fields', source: 'model', fields });
   rows(engine, fields, [0, 1], () => 1);
   await vi.waitFor(() => expect(session.simulation.run!.recorded).toBe(true));
   expect(session.origin).toBe('');
@@ -92,15 +92,15 @@ it('says what a run started from once the next would have it otherwise, and what
   expect(session.origin).toBe('Results from Default State.');
   session.study.setField('tmax', 3);
   expect(session.origin).toBe('Results from Default State with earlier solver settings.');
-  engine.hear({ kind: 'ida', file: new Blob(['{}']) });
+  solve(engine, { call: 0 });
   engine.hear({ kind: 'end' });
   await vi.waitFor(() => expect(session.simulation.busy).toBe(false));
   const downloads = runDownloads(session, app);
-  expect(labels(downloads)).toEqual(['Download results', 'Download log', 'Download IDA diagnostics', "Download run's solver file"]);
-  downloads[2]!.run();
+  expect(labels(downloads)).toEqual(['Download results', 'Download solver output', 'Download log', "Download run's solver file"]);
+  downloads[1]!.run();
   await vi.waitFor(() => expect(host.save).toHaveBeenCalledOnce());
-  expect(host.save.mock.calls[0]![0]).toBe('example.ida.json');
-  await vi.waitFor(() => expect(app.notices.announcement.text).toBe('IDA diagnostics download started.'));
+  expect(host.save.mock.calls[0]![0]).toBe('example.solver.csv');
+  await vi.waitFor(() => expect(app.notices.announcement.text).toBe('Solver output download started.'));
   downloads[3]!.run();
   await vi.waitFor(() => expect(host.save).toHaveBeenCalledTimes(2));
   const [name, file] = host.save.mock.calls[1]!;

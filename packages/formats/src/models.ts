@@ -3,8 +3,10 @@ import { z } from 'zod';
 const name = z.string().min(1);
 const named = { name, description: z.string() };
 const port = z.strictObject(named).readonly();
-const field = z.strictObject({ ...named, units: z.string() }).readonly();
-const parameter = z.strictObject({ ...named, units: z.string(), symbol: z.string() }).readonly();
+// GridKit writes `-` where a quantity has no unit.
+const units = z.string().transform(written => written === '-' ? '' : written);
+const field = z.strictObject({ ...named, units }).readonly();
+const parameter = z.strictObject({ ...named, units, symbol: z.string() }).readonly();
 const unique = (names: readonly string[]) => new Set(names).size === names.length;
 
 const model = z.strictObject({

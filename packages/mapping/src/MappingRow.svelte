@@ -26,7 +26,7 @@
 
 <div class="mapping" bind:this={item}>
   <details class="c-details" bind:open>
-    <summary class="c-action" title={next} aria-describedby={next && id} {@attach mark(mappingMark(row.key))}>
+    <summary title={next} aria-describedby={next && id} {@attach mark(mappingMark(row.key))}>
       <Icon name="chevron" /><MappingLabel {row} />
     </summary>
     {#if open}
@@ -51,14 +51,12 @@
 
 <style>
   .mapping { position: relative; min-width: 0; }
-  summary { font: var(--type-control); padding-inline-end: calc(var(--control-height) + var(--spacing-xs)); }
-  details[open] > summary { font: var(--type-label); }
+  summary { padding-inline-end: calc(var(--control-height) + 2 * var(--spacing-xs)); }
   .mapping > :global(.remove) { position: absolute; inset: 0 0 auto auto; color: var(--color-text-3); }
-  @media (hover: hover) and (not (any-pointer: coarse)) { .mapping:not(:hover, :focus-within) > :global(.remove) { opacity: 0; } }
   .mapping > :global(.remove:is(:hover, :focus-visible)) { color: var(--color-text-1); }
   section {
     display: grid; max-width: 34rem;
-    padding: var(--spacing-2xs) var(--spacing-sm) var(--spacing-md) calc(var(--option-icon-size) + var(--spacing-sm) + var(--spacing-compact));
+    padding: var(--spacing-2xs) 0 var(--spacing-md) calc(var(--option-icon-size) + var(--spacing-compact));
     container: mapping / inline-size;
   }
 </style>

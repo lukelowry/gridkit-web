@@ -99,6 +99,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.getByRole('combobox', { name: 'Event 1 bus', exact: true }).click();
     await accessible(page, 'Event target picker');
     await page.keyboard.press('Escape');
+    await page.getByRole('region', { name: 'Config', exact: true }).locator('summary').first().click();
+    await expect(page.getByRole('button', { name: /^Vm\b/, pressed: true })).toBeVisible();
     await accessible(page, 'Config');
     await page.getByLabel('X p.u., event 1 reactance', { exact: true }).fill('0');
     await accessible(page, 'Config validation');
@@ -120,6 +122,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const results = page.getByRole('region', { name: 'Results', exact: true });
     await expect(results.locator('canvas')).toHaveAttribute('aria-busy', 'false');
     await accessible(page, 'Results');
+    const summary = results.getByRole('button', { name: 'Summary', exact: true });
+    await summary.click();
+    await expect(results.getByRole('table', { name: 'Timing', exact: true })).toBeVisible();
+    await accessible(page, 'Summary');
+    await results.getByRole('button', { name: 'Plot', exact: true }).click();
     await monitorSignals(page, 'Branch', 'p1');
     await plotSignal(page, 'Y', 'p1', 'Branch');
     await accessible(page, 'A signal on the next run');

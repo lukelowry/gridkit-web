@@ -31,7 +31,7 @@
   <!-- Only choice-row navigation is intercepted; grids and native inputs retain their own keys. -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class={['picker-results', { 'c-options': !virtual, virtual }]} tabindex="-1" bind:this={results} onkeydown={navigate} style:max-height={maxHeight + 'px'} style:height={height === undefined ? undefined : height + 'px'}>
-    {#if empty}<p class="picker-empty">{emptyText}</p>{:else}{@render children()}{/if}
+    {#if empty}<p class="c-empty">{emptyText}</p>{:else}{@render children()}{/if}
   </div>
   {#if footer}<div class="c-options">{@render footer()}</div>{/if}
 </div>
@@ -40,6 +40,6 @@
   .picker-search { flex: none; padding: var(--spacing-sm) var(--spacing-sm) var(--spacing-xs); }
   .picker-results { position: relative; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; }
   .picker-results.virtual { overflow: hidden; flex: 0 1 auto; }
-  .picker-empty { margin: 0; padding: var(--spacing-sm); font: var(--type-compact); color: var(--color-text-2); }
+  .c-empty { padding: var(--spacing-sm); }
   header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--spacing-sm); padding: var(--spacing-xs) var(--spacing-sm); }
 </style>

@@ -1,7 +1,7 @@
 import { deviates, fieldOf, measureUnit, percentable, sampledField, signalLabel } from 'case';
 import { outputIds } from 'formats';
 import { categorical, linearCurve, monitoredNext, time, type Mapping } from 'mapping';
-import { isRecorded, overlap, type Band, type Quantity, type Recordable } from 'run';
+import { isRecorded, isStep, overlap, type Band, type Quantity, type Recordable } from 'run';
 import { derivedOutput, recordedField, type Basis } from 'solver';
 import type { Command, MenuItem } from 'ui';
 import * as z from 'zod';
@@ -28,17 +28,20 @@ export const keysOf = ({ x, y, color, basis }: Chosen): TraceKeys => ({ x: x?.ke
 export function traceOf(keys: TraceKeys, outputs: readonly Recordable[]): Chosen {
   const find = (key: string | null) => outputs.find(output => output.key === key) ?? null, x = find(keys.x);
   function first() {
-    const recorded = outputs.filter(isRecorded), known = recorded.length ? recorded : outputs;
+    const recorded = outputs.filter(isRecorded), known = recorded.length ? recorded : outputs.filter(output => !isStep(output));
     return known.find(({ output, scope }) => output === outputIds.voltage && scope === 'Bus') ?? known[0] ?? null;
   }
   const y = x && keys.y === null ? null : find(keys.y) ?? first();
   return settled({ x: x && y && !overlap(x, y) ? null : x, y, color: find(keys.color), basis: keys.basis });
 }
-/** `trace` without a color its lines have none of, or a measure its quantity has none of: an angle's percent reads as its change. */
+/**
+ * `trace` without a color its lines have none of, or a measure its quantity has none of: an angle's percent reads as its change, and
+ * a value of IDA's steps only as itself.
+ */
 function settled(trace: Chosen): Chosen {
   const { y, color, basis } = trace;
   return { ...trace, color: color && canColor(trace, color) ? color : null,
-    basis: !y ? 'value' : basis === 'percent' && !percentable(y.output, y.unit) ? 'change' : basis };
+    basis: !y || isStep(y) ? 'value' : basis === 'percent' && !percentable(y.output, y.unit) ? 'change' : basis };
 }
 /** `trace` as the run recorded it; null until it has recorded what is along both axes. Lines draw without a color it has not. */
 export function recordedOf({ x, y, color, basis }: Chosen): Trace | null {

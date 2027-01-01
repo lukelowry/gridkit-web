@@ -4,7 +4,7 @@ import type { EngineEvent } from 'solver';
 import { gridkit, type EngineRun, type EngineSaid } from './engine.js';
 import { placed } from './placed.js';
 
-const study = { system_model_file: 'a.case.msgpack' }, fields: EngineEvent = { kind: 'fields', fields: [] }, end: EngineEvent = { kind: 'end' };
+const study = { system_model_file: 'a.case.msgpack' }, fields: EngineEvent = { kind: 'fields', source: 'model', fields: [] }, end: EngineEvent = { kind: 'end' };
 
 /** An engine worker as a run sees one: its script loads or does not, then GridKit loads in it or does not. */
 class Worked {
@@ -68,12 +68,10 @@ it('says once why GridKit stopped, and nothing of a run that was stopped', async
 it('points a solver file at where a run keeps its files, and refuses a name that is a path', () => {
   const settings = { tmax: 1, dt_monitor: 0.02, max_steps: 0, future: { flags: [false, null] }, events: [{ type: 'future_event', payload: [1, 2] }] };
   expect(placed({ ...settings, system_model_file: 'a.case.msgpack', state_file: 'b.state.msgpack', partition_file: 'p.partition.msgpack',
-    output_file: 'custom.csv', output_format: 'csv', output_layout: 'long', output_delim: ';', reference_file: 'reference.csv' }))
+    output_file: 'custom.csv', output_format: 'csv', output_layout: 'long', output_delim: ';', reference_file: 'reference.csv', source: 'model', outputs: [{ output_file: 'more.csv' }] }))
     .toEqual({ ...settings, system_model_file: '/files/a.case.msgpack', state_file: '/files/b.state.msgpack',
-      partition_file: '/files/p.partition.msgpack', output_file: '/run/rows', output_format: 'binary' });
-  // IDA's diagnostics are written only where they are asked for, and where the run reads them.
-  expect(placed({ ...study, timing: true, ida_output_file: '../custom.ida.json' }))
-    .toEqual({ system_model_file: '/files/a.case.msgpack', timing: true, output_file: '/run/rows', output_format: 'binary', ida_output_file: '/run/ida' });
+      partition_file: '/files/p.partition.msgpack', output_file: '/run/model', output_format: 'binary',
+      outputs: [{ source: 'solver', sampling: 'accepted_step', monitors: ['*'], output_file: '/run/solver', output_format: 'binary' }] });
   expect(() => placed({})).toThrow('packed GridKit case');
   expect(() => placed({ ...study, future_file: 'a.json' })).toThrow('Unknown input: future_file.');
   expect(() => placed({ system_model_file: 'a.case.json' })).toThrow('packed GridKit case');

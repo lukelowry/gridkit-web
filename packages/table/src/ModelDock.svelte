@@ -10,8 +10,8 @@
   import TableColumns from './TableColumns.svelte';
   import type { Tables } from './tables.svelte.js';
 
-  let { opened, tables, views, onopen, onmenu, collapsed = $bindable(false), ...dock }: {
-    opened: OpenCase; tables: Tables; views: Views; collapsed?: boolean;
+  let { opened, tables, views, onopen, onmenu, ...dock }: {
+    opened: OpenCase; tables: Tables; views: Views;
   } & Pick<ComponentProps<typeof ElementTable>, 'onopen' | 'onmenu'>
     & Pick<ComponentProps<typeof DockPanel>, 'side' | 'movable' | 'onmove' | 'onclose'> = $props();
   let table = $state<ElementTable>(), matches = $state(0);
@@ -23,7 +23,7 @@
   export function focus() { table?.focus(); }
 </script>
 
-<DockPanel {...dock} label="Model" bind:collapsed>
+<DockPanel {...dock} label="Model">
   <div class="c-toolbar">
     <div class="c-toolbar__group" role="group" aria-label="Table controls">
       <div class="tables" role="group" aria-label="Table">
@@ -50,8 +50,7 @@
 </DockPanel>
 
 <style>
-  /* The search has its own row where what is typed would not show beside the rest. */
-  .c-toolbar { flex-wrap: wrap; }
+  /* It has its own row where what is typed would not show beside the rest. */
   .c-toolbar > :global(.search-field) { flex: 1 0 9rem; }
   /* Its first icon, not its first button, starts where what is under it does. */
   .tables { display: flex; flex: none; gap: var(--spacing-2xs); margin-inline: calc(-1 * var(--spacing-sm)) var(--spacing-xs); }

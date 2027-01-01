@@ -4,7 +4,7 @@ import { field, type LatkitError } from 'latkit';
 import { defaultMapping, linearCurve, type Mapping } from 'mapping';
 import { contrast, rgbOf } from 'renderer';
 import { expect, it } from 'vitest';
-import { markOf, palettes, testMap, testNetwork, type Settings } from '../test/network.js';
+import { markOf, palettes, testMap, testNetwork, withDc, type Settings } from '../test/network.js';
 
 const still = { recorded: null }, unplaced = { ...fixture, buses: fixture.buses.map(({ extension: _, ...bus }) => bus) };
 const colormap = (palette: Extract<Mapping, { kind: 'colormap' }>['palette'], id: string): Mapping =>
@@ -20,13 +20,38 @@ it('draws buses over the branches between them, where the case places them', asy
   expect(markOf(drawing, 'branches')).toMatchObject({ edges: ['case', 'Branch'], ends: ['ports.bus1', 'ports.bus2'], dash: false });
   expect(markOf(drawing, 'branches')).not.toHaveProperty('color');
   expect(scene).toMatchObject({ space: { earth: { projection: 'mercator', grid: 'lines', atmosphere: false } }, layout: 'none', ease: 0.3,
-    theme: { edge: { color: null, parallel: { converge: 'fan', gap: 2 } }, grid: { spacing: 24 }, focus: { dim: 1 }, contrast: 4.5 } });
+    theme: { edge: { color: null, parallel: { converge: 'fan' } }, grid: { spacing: 24 }, focus: { dim: 1 }, contrast: 4.5 } });
   expect(drawing).toMatchObject({ space: 'mercator', tables: [['case', 'Branch'], ['case', 'Bus']], categories: [] });
   expect(drawing).not.toHaveProperty('camera');
   // A case without branches has only its buses, and one without buses nothing to frame.
   const alone = (await testNetwork({ source: { ...fixture, buses: [], devices: [] } })).network.draw(still);
   expect(alone.scene.marks!.map(({ name }) => name)).toEqual(['buses']);
   expect(alone.tables).toEqual([]);
+});
+
+it('draws every device that joins two buses as one mark, so a mapping gives them all one range', async () => {
+  const { network, row } = await testNetwork({ source: withDc });
+  row('branches/color').choose('mon.p1');
+  const drawing = network.draw({ recorded: [{ table: 'branches', output: 'p1' }] });
+  expect(drawing.scene.marks!.map(({ name }) => name)).toEqual(['branches', 'buses']);
+  expect(drawing.tables).toEqual([['case', 'branches'], ['case', 'Bus']]);
+  expect(markOf(drawing, 'branches')).toMatchObject({ edges: ['case', 'branches'], ends: ['ports.bus1', 'ports.bus2'] });
+  expect(json(markOf(drawing, 'branches')!.color)).toContain(json([recordingName, 'branches']));
+  expect(network.groups.map(({ id }) => id)).toEqual(['buses', 'branches']);
+});
+
+it('tells classes apart by what they are mapped to, without a legend', async () => {
+  const { network, row } = await testNetwork({ source: withDc });
+  row('branches/color').choose('class');
+  row('branches/dash').choose('class.Vhvdc1');
+  row('buses/visible').choose('devices.Vhvdc1');
+  const drawing = network.draw(still), branches = markOf(drawing, 'branches')!;
+  expect(branches).toMatchObject({ color: { value: '$class', colormap: { kind: 'categorical', values: ['Branch', 'Vhvdc1'] } },
+    dash: { fallback: [{ is: ['$class', 'Vhvdc1'] }, false] } });
+  expect(branches).not.toHaveProperty('legend');
+  expect(drawing.categories).toEqual([{ title: 'Class', names: ['Branch', 'Vhvdc1'] }]);
+  expect(drawing.reads.case.get('branches')).toEqual(new Set(['ports.bus1', 'ports.bus2', 'class']));
+  expect(drawing.reads.case.get('buses')).toContain('devices.Vhvdc1');
 });
 
 it('takes its look and input from the settings, under a theme and controls the site sets', async () => {
@@ -62,10 +87,11 @@ it('sizes the network by how far apart it lies, and orders what overlaps by volt
   const kv = field('params.kv');
   expect(markOf(network.draw(still), 'buses')).toMatchObject({ radius: { units: spacing / 4, atLeast: 0.5, atMost: 5 }, priority: kv });
   expect(markOf(network.draw(still), 'branches')).toMatchObject({ width: { units: spacing * 3 / 40, atMost: 1.5 }, priority: kv.of('ports.bus1').max(kv.of('ports.bus2')) });
+  expect(network.draw(still).scene).toMatchObject({ theme: { edge: { parallel: { gap: { units: spacing * 10 / 100 } } } } });
   expect(height).toBe(extent * 0.15);
-  // A mapped size shrinks with them as the view zooms out.
+  // A mapped size shrinks with them as the view zooms out, and an element without a value keeps its own.
   row('buses/radius').set(scale([3, 10], 'params.kv'));
-  const mapped = { scale: [3, 10], value: '$params.kv' };
+  const own = { scale: [3, 10], value: '$params.kv' }, mapped = { fallback: [own, 5] };
   expect(json(markOf(network.draw(still), 'buses')!.radius)).toBe(json({ units: { mul: [mapped, spacing / 4 / 5] }, atLeast: { mul: [mapped, 0.1] }, atMost: mapped }));
   row('buses/elevation').set(scale([0, 2], 'params.kv'));
   expect(markOf(network.draw(still), 'buses')).toMatchObject({ elevation: { fallback: [{ mul: [{ scale: [0, 2] }, height] }, 0] } });
@@ -75,7 +101,7 @@ it('sizes the network by how far apart it lies, and orders what overlaps by volt
   // Where the theme draws no radius, a mapped one is in pixels.
   const flat = await testNetwork({ site: { theme: { vertex: { radius: 0 } } } });
   flat.row('buses/radius').set(scale([3, 10], 'params.kv'));
-  expect(json(markOf(flat.network.draw(still), 'buses')!.radius)).toBe(json(mapped));
+  expect(json(markOf(flat.network.draw(still), 'buses')!.radius)).toBe(json({ fallback: [own, 0] }));
 });
 
 it('draws a style under what the mark is mapped by', async () => {
@@ -84,13 +110,13 @@ it('draws a style under what the mark is mapped by', async () => {
   row('branches/markers.0.size').choose('params.R');
   row('branches/blend.1').choose('params.X');
   expect(markOf(network.draw(still), 'buses')).toMatchObject({ marker: 'diamond' });
-  expect(markOf(network.draw(still), 'branches')).toMatchObject({ dash: true, blend: [0.2, { value: '$params.X' }],
-    markers: [{ marker: 'rectangle', at: 0.5, size: { scale: [2, 10], value: '$params.R' } }, { marker: 'diamond' }] });
+  expect(markOf(network.draw(still), 'branches')).toMatchObject({ dash: true, blend: [0.2, { fallback: [{ value: '$params.X' }, 0.8] }],
+    markers: [{ marker: 'rectangle', at: 0.5, size: { fallback: [{ scale: [2, 10], value: '$params.R' }, 4] } }, { marker: 'diamond' }] });
 });
 
 it('reads an output of a run once it is recorded, and what the case says until then', async () => {
   const { network } = await testNetwork(), color = (...outputs: string[]) => json(markOf(network.draw({ recorded: outputs.map(output => ({ table: 'Bus', output })) }), 'buses')!.color);
-  expect(network.sampled).toEqual([{ collection: 'buses', field: 'Vm' }]);
+  expect(network.sampled).toEqual([{ table: 'Bus', field: 'Vm' }]);
   expect(network.wanted).toEqual([]);
   expect(color('Vm')).toContain(json({ field: 'Vm', from: [recordingName, 'Bus'] }));
   expect(color('Va')).toBe(json(markOf(network.draw(still), 'buses')!.color));
@@ -174,16 +200,16 @@ it('draws a state where it says something, and the case where it leaves a bus ou
   expect(network.usesState).toBe(true);
   const drawing = network.draw(still);
   expect(markOf(drawing, 'buses')!.color).toMatchObject({ fallback: [{ colormap: 'viridis', value: { field: 'state.Vr', from: ['state', 'Bus'] } }, { value: '$params.kv' }] });
-  expect(drawing.reads.state).toEqual({ of: read.state, columns: new Map([['Bus', new Set(['state.Vr'])]]) });
+  expect(drawing.reads.state).toEqual({ of: read.state, columns: new Map([['buses', new Set(['state.Vr'])]]) });
 });
 
-it('reads only the columns drawn, a table before those that refer to it', async () => {
+it('reads only the columns drawn, of buses before the branches that refer to them', async () => {
   const { network, row } = await testNetwork();
   row('branches/width').choose('params.R');
   row('buses/label.text').choose('name');
   expect([...network.draw(still).reads.case]).toEqual([
-    ['Bus', new Set(['placement.geographic.longitude', 'placement.geographic.latitude', 'params.kv', 'name'])],
-    ['Branch', new Set(['ports.bus1', 'ports.bus2', 'params.R'])]].map(([table, names]) => [table, new Set([...names as Set<string>])]));
+    ['buses', new Set(['placement.geographic.longitude', 'placement.geographic.latitude', 'params.kv', 'name'])],
+    ['branches', new Set(['ports.bus1', 'ports.bus2', 'params.R'])]].map(([mark, names]) => [mark, new Set([...names as Set<string>])]));
 });
 
 it('colors buses by their partition, and shows a branch where it shows both its buses', async () => {
@@ -194,7 +220,7 @@ it('colors buses by their partition, and shows a branch where it shows both its 
   expect(markOf(drawing, 'branches')).not.toHaveProperty('color');
   expect(drawing.categories).toEqual([{ title: 'Partition', names: ['East', 'West', 'External'] }]);
   expect(drawing.reads.partition.names).toEqual(new Set(['partition.name']));
-  expect(drawing.reads.case.get('Bus')).not.toContain('partition.name');
+  expect(drawing.reads.case.get('buses')).not.toContain('partition.name');
   row('buses/visible').choose('partition.member.1');
   row('buses/color').set(colormap('viridis', 'params.kv'));
   const west = field('partition.member.1').from(['partition', 'Bus']), chosen = network.draw(still);

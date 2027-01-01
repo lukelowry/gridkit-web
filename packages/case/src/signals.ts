@@ -1,7 +1,7 @@
 import { outputIds, recordableOutputs, targetKey, type CaseDocument, type ElementTarget, type FieldInfo } from 'formats';
 import { derivedOutput, derivedOutputs } from 'solver';
 
-const sources = { params: 'Parameters', state: 'State', partition: 'Partition', mon: 'Monitor', derived: 'Derived' } as const;
+const sources = { params: 'Parameters', class: 'Class', devices: 'Devices', state: 'State', partition: 'Partition', mon: 'Monitor', derived: 'Derived' } as const;
 const order = ['Case', ...Object.values(sources)] as const;
 /** A signal's own name: `Vm` of `mon.Vm`. */
 export const signalName = (id: string) => id.slice(id.indexOf('.') + 1);
@@ -10,7 +10,7 @@ export function signalLabel(id: string, unit?: string, compact = false) {
   const name = signalName(id), derived = derivedOutput(name);
   return derived ? `${compact ? derived.symbol : derived.label} (${unit ?? derived.unit})` : name;
 }
-/** Where a signal comes from: the case itself, its parameters, a state, a partition, or a run. */
+/** Where a signal comes from: the case itself, its parameters or classes, the devices at a bus, a state, a partition, or a run. */
 export function signalSource(id: string) {
   const dot = id.indexOf('.');
   if (dot < 0) return 'Case';
