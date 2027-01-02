@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { CaseDocument, Partition } from 'formats';
   import Dialog from 'ui/Dialog.svelte';
-  import Icon from 'ui/Icon.svelte';
+  import IconButton from 'ui/IconButton.svelte';
+  import PropertyRow from 'ui/PropertyRow.svelte';
   import PropertySections from 'ui/PropertySections.svelte';
   let { document, partition, ondownload, onclose }: {
     document: CaseDocument; partition: Partition | null; ondownload: () => void; onclose: () => void;
@@ -13,38 +14,27 @@
     { id: 'details', label: 'Details', icon: 'info' },
     { id: 'bases', label: 'Base values', icon: 'settings' },
     ...partition ? [{ id: 'partition', label: 'Partition', icon: 'partition' } as const] : [],
-    { id: 'comments', label: 'Comments', icon: 'file' },
+    ...details.notes ? [{ id: 'comments', label: 'Comments', icon: 'file' } as const] : [],
   ] as const);
 </script>
 
 <Dialog label="Case information" closeLabel="Close case information" {onclose}>
+  {#snippet titleControls()}<IconButton label="Download case" icon="download" onclick={ondownload} />{/snippet}
   <div class="dialog-form">
     <PropertySections label="Case section" {sections}>
       <fieldset>
         <legend class="sr-only">Case details</legend>
         <section data-section="details" aria-labelledby={`${id}-details`}>
           <h3 id={`${id}-details`}>Details</h3>
-          <div class="property-row">
-            <label for={`${id}-name`}>Name</label>
-            <div class="property-control"><input readonly id={`${id}-name`} value={details.name} /></div>
-          </div>
-          <div class="property-row text-row">
-            <label for={`${id}-description`}>Description</label>
-            <div class="property-control"><textarea readonly id={`${id}-description`} rows="3" value={details.description}></textarea></div>
-          </div>
+          <PropertyRow label="Name"><input readonly value={details.name} /></PropertyRow>
+          {#if details.description}
+            <PropertyRow label="Description" --property-columns="minmax(0, 1fr)"><textarea readonly rows="3" value={details.description}></textarea></PropertyRow>
+          {/if}
         </section>
         <section data-section="bases" aria-labelledby={`${id}-bases`}>
           <h3 id={`${id}-bases`}>Base values</h3>
-          <div class="property-row">
-            <label for={`${id}-frequency`}>Frequency base <span class="field-unit">Hz</span></label>
-            <div class="property-control"><input readonly id={`${id}-frequency`} aria-label="Frequency base (Hz)" type="number" step="any" min="0" required value={details.baseHz} />
-            </div>
-          </div>
-          <div class="property-row">
-            <label for={`${id}-power`}>Power base <span class="field-unit">VA</span></label>
-            <div class="property-control"><input readonly id={`${id}-power`} aria-label="Power base (VA)" type="number" step="any" min="0" required value={details.baseVA} />
-            </div>
-          </div>
+          <PropertyRow label="Frequency base" unit="Hz"><input readonly aria-label="Frequency base (Hz)" type="number" value={details.baseHz} /></PropertyRow>
+          <PropertyRow label="Power base" unit="VA"><input readonly aria-label="Power base (VA)" type="number" value={details.baseVA} /></PropertyRow>
         </section>
         {#if partition}
           <section data-section="partition" aria-labelledby={`${id}-partition`}>
@@ -66,22 +56,15 @@
             </table>
           </section>
         {/if}
-        <section data-section="comments" aria-labelledby={`${id}-comments`}>
-          <h3 id={`${id}-comments`}>Comments</h3>
-          <div class="property-row text-row">
-            <label class="sr-only" for={`${id}-notes`}>Comments</label>
-            <div class="property-control"><textarea readonly id={`${id}-notes`} rows="4" value={details.notes}></textarea></div>
-          </div>
-        </section>
+        {#if details.notes}
+          <section data-section="comments" aria-labelledby={`${id}-comments`}>
+            <h3 id={`${id}-comments`}>Comments</h3>
+            <textarea readonly aria-labelledby={`${id}-comments`} rows="4" value={details.notes}></textarea>
+          </section>
+        {/if}
       </fieldset>
     </PropertySections>
   </div>
-  {#snippet leading()}
-    <button type="button" class="c-icon-btn" aria-label="Download case" title="Download case" onclick={ondownload}><Icon name="download" /></button>
-  {/snippet}
-  {#snippet footer()}
-    <button type="button" class="secondary" onclick={onclose}>Close</button>
-  {/snippet}
 </Dialog>
 
 <style>
@@ -90,5 +73,4 @@
   th { white-space: normal; }
   thead th:not(:first-child), td { padding-inline-start: var(--spacing-sm); text-align: end; }
   caption { caption-side: bottom; text-align: start; padding-top: var(--spacing-sm); text-wrap: balance; }
-  .text-row { --property-columns: minmax(0, 1fr); gap: var(--spacing-xs); }
 </style>

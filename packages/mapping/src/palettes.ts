@@ -1,5 +1,5 @@
 import { colormapCss, colormaps, type Colormap, type ColormapKind, type ColormapName, type CustomColormap } from 'latkit';
-import { blendStops, colorStop } from 'renderer';
+import { blendStops, categoryColor, colorStop } from 'renderer';
 import { colorHex } from 'ui';
 import * as z from 'zod';
 import { curveValue, extentOf, identityRamp, type Curve } from './curve.js';
@@ -57,10 +57,12 @@ export function drawn(palette: Palette, look: Pick<Look, 'sequential' | 'divergi
 /** `palette` as a CSS gradient, in the colors a view draws it. */
 export const paletteCss = (palette: Palette, look: Look, direction = 'to right') =>
   colormapCss(drawn(palette, look), { background: look.background, contrast: look.contrast, direction });
-/** A palette setting as a CSS gradient, blended in OKLab as latkit blends it; it needs none of latkit's WebAssembly. */
-export function settingCss(palette: PaletteSetting) {
-  const colors = typeof palette === 'string' ? byName.get(palette as ColormapName)?.colors ?? [] : palette;
-  return `linear-gradient(in oklab to right, ${colors.map(color => typeof color === 'string' ? color : `${color[1]} ${color[0] * 100}%`).join(', ')})`;
+/** A palette setting or a colormap as a CSS gradient, blended in OKLab as latkit blends it; it needs none of latkit's WebAssembly. */
+export function rampCss(palette: PaletteSetting | Colormap) {
+  const { kind, colors } = typeof palette === 'string' ? byName.get(palette as ColormapName)! : 'colors' in palette ? palette : { kind: null, colors: palette };
+  const stops = colors.map((color, i) => typeof color !== 'string' ? `${color[1]} ${color[0] * 100}%`
+    : kind === 'categorical' ? `${color} ${i / colors.length * 100}% ${(i + 1) / colors.length * 100}%` : color);
+  return `linear-gradient(in oklab to right, ${stops.join(', ')})`;
 }
 
 const shared: Readonly<Record<SharedPalette, string>> = { sequential: 'Sequential palette', diverging: 'Diverging palette', voltage: 'Voltage levels' };
@@ -83,9 +85,18 @@ export const categorical = (palette: Palette) =>
   (typeof palette === 'string' ? byName.get(palette as ColormapName)?.kind : palette.kind) === 'categorical';
 
 const colors = ['#0072b2', '#e69f00', '#009e73', '#cc79a7', '#d55e00', '#56b4e9', '#785da7', '#737373'];
+/** The color of each category in turn. The first few hundred are all different. */
+const categoryAt = (index: number) => colors[index] ?? categoryColor(index);
 /** A color for each of `values`. */
 export const categoryMap = (values: readonly (string | number)[]): CustomColormap =>
-  ({ kind: 'categorical', values: [...values], categories: values.map(String), colors: values.map((_, i) => colors[i % colors.length]!) });
+  ({ kind: 'categorical', values: [...values], categories: values.map(String), colors: values.map((_, i) => categoryAt(i)) });
+/** A color for one more category: the first that none of `map` has. */
+export function nextCategory({ colors }: CustomColormap) {
+  const taken = new Set(colors.map(color => String(color).toLowerCase()));
+  let index = 0;
+  while (taken.has(categoryAt(index))) index++;
+  return categoryAt(index);
+}
 export const categoryNames = (map: CustomColormap) => map.colors.map((_, index) => map.categories?.[index] ?? String(map.values?.[index] ?? index));
 
 const curved = new WeakMap<Curve, { map: Colormap; result: CustomColormap }>();
@@ -99,7 +110,7 @@ export function curvedPalette(map: Colormap, curve: Curve): Colormap {
   const cyclic = kind === 'cyclic';
   const stops = colors.map(stop => {
     const css = typeof stop === 'string' ? stop : stop[1];
-    const color = /^#(?:[\da-f]{6}|[\da-f]{8})$/i.test(css) ? css : colorHex(css, true) ?? css;
+    const color = colorHex(css, true) ?? css;
     return { at: typeof stop === 'string' ? NaN : stop[0], color, value: colorStop(color) };
   });
   // Let the renderer report an invalid CSS color on its original mark.

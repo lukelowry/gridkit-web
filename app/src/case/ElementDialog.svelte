@@ -4,9 +4,10 @@
   import { portsOf, type ElementRef } from 'formats';
   import type { IconName } from 'ui';
   import Dialog from 'ui/Dialog.svelte';
+  import PropertyRow from 'ui/PropertyRow.svelte';
+  import PropertySections from 'ui/PropertySections.svelte';
   import FieldValues from './FieldValues.svelte';
   import { fieldsOf } from './fields.js';
-  import PropertySections from 'ui/PropertySections.svelte';
 
   let { opened, state: from, element, partition, onclose }: {
     opened: OpenCase;
@@ -41,7 +42,6 @@
     ...(params ? [{ id: 'parameters', label: 'Parameters', icon: 'parameters' as const }] : []),
     ...(start.length ? [{ id: 'state', label: 'State', icon: 'state' as const }] : []),
   ]);
-  const id = $props.id();
 </script>
 
 <Dialog label={kind + ' ' + identifier} closeLabel="Close element" {onclose}>
@@ -49,23 +49,20 @@
     <PropertySections label="Element section" {sections}>
       <section data-section="details" aria-label="Details">
         <h3>Details</h3>
-        <div class="property-row"><label for={id + '-identifier'}>{collection === 'devices' ? 'ID' : 'Number'}</label><div class="property-control"><input id={id + '-identifier'} readonly value={identifier} /></div></div>
-        <div class="property-row"><label for={id + '-class'}>Class</label><div class="property-control"><input id={id + '-class'} readonly value={kind} /></div></div>
-        {#if partition}
-          <dl class="property-row"><dt class="property-label">Partition</dt><dd>{partition}</dd></dl>
-        {/if}
-        {#if name !== undefined}<div class="property-row"><label for={id + '-name'}>Name</label><div class="property-control"><input id={id + '-name'} aria-label="Element name" readonly value={name} /></div></div>{/if}
+        <PropertyRow label={collection === 'devices' ? 'ID' : 'Number'}><input readonly value={identifier} /></PropertyRow>
+        <PropertyRow label="Class"><input readonly value={kind} /></PropertyRow>
+        {#if partition}<dl class="property-row"><dt>Partition</dt><dd>{partition}</dd></dl>{/if}
+        {#if name !== undefined}<PropertyRow label="Name"><input aria-label="Element name" readonly value={name} /></PropertyRow>{/if}
       </section>
       {#if ports.length}
         <section data-section="connections" aria-label="Connections"><h3>Connections</h3>
-          {#each ports as port, index (port.key)}<div class="property-row"><label for={id + '-port-' + index} title={port.key}>{port.label}</label><div class="property-control"><input id={id + '-port-' + index} readonly value={port.text} /></div></div>{/each}
+          {#each ports as port (port.key)}<PropertyRow label={port.label} title={port.key}><input readonly value={port.text} /></PropertyRow>{/each}
         </section>
       {/if}
       {#if params}<section data-section="parameters" aria-label="Parameters"><h3>Parameters</h3><FieldValues fields={params} label="Parameters" /></section>{/if}
       {#if start.length}<section data-section="state" aria-label="State"><h3>State</h3><FieldValues fields={start} label="State" /></section>{/if}
     </PropertySections>
   </div>
-  {#snippet footer()}<button type="button" class="secondary" onclick={onclose}>Close</button>{/snippet}
 </Dialog>
 <style>
   dl { margin-block: 0; }

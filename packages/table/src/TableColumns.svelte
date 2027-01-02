@@ -2,6 +2,7 @@
   import { tick } from 'svelte';
   import { filterChoices, reorder, type TableColumn } from 'ui';
   import Icon from 'ui/Icon.svelte';
+  import IconButton from 'ui/IconButton.svelte';
   import PickerPanel from 'ui/PickerPanel.svelte';
   import Popover from 'ui/Popover.svelte';
   import type { Column } from './columns.js';
@@ -39,7 +40,7 @@
 
 <Popover label="Columns" width={280} align="end" onopen={() => { query = ''; selected = ''; open = true; }} onclose={() => { open = false; }}>
   {#snippet trigger(id)}
-    <button type="button" class="c-icon-btn" aria-label="Columns" title="Columns" aria-haspopup="dialog" popovertarget={id}><Icon name="columns" /></button>
+    <IconButton label="Columns" icon="columns" aria-haspopup="dialog" popovertarget={id} />
   {/snippet}
   {#snippet children()}
     {#if open}
@@ -48,19 +49,18 @@
         {#snippet header()}
           <h2>Columns</h2>
           <div class="c-toolbar__group" role="group" aria-label="Column actions">
-            <button type="button" class="c-icon-btn" aria-label="Move column up" title="Move selected column up" disabled={index === 0} onclick={() => step(-1)}><Icon name="up" /></button>
-            <button type="button" class="c-icon-btn" aria-label="Move column down" title="Move selected column down" disabled={index >= shown.length - 1} onclick={() => step(1)}><Icon name="chevron" /></button>
-            <button type="button" class="c-icon-btn" aria-label="Reset columns" title="Reset columns" onclick={onreset}><Icon name="undo" /></button>
+            <IconButton label="Move column up" icon="up" title="Move selected column up" disabled={index === 0} onclick={() => step(-1)} />
+            <IconButton label="Move column down" icon="chevron" title="Move selected column down" disabled={index >= shown.length - 1} onclick={() => step(1)} />
+            <IconButton label="Reset columns" icon="undo" onclick={onreset} />
           </div>
         {/snippet}
         <ol aria-label="Column order" bind:this={list} {@attach node => reorder(node, place)}>
           {#each shown as column (column.key)}
             <li class="c-action" data-key={column.key} data-current={current?.key === column.key ? '' : undefined}>
-              <button type="button" class="c-icon-btn visibility" aria-label={`Show ${name(column)}`} aria-pressed={column.visible}
-                title={`${column.visible ? 'Hide' : 'Show'} ${name(column)}`} onclick={() => { selected = column.key; ontoggle(column.key); }}>
-                <Icon name={column.visible ? 'visible' : 'hidden'} />
-              </button>
-              <button type="button" class="order" aria-label={`Reorder ${name(column)}`} aria-pressed={current?.key === column.key}
+              <IconButton class="visibility" label={`Show ${name(column)}`} icon={column.visible ? 'visible' : 'hidden'} aria-pressed={column.visible}
+                title={`${column.visible ? 'Hide' : 'Show'} ${name(column)}`} onclick={() => { selected = column.key; ontoggle(column.key); }} />
+              <!-- Named in the order it reads. -->
+              <button type="button" class="order" aria-label={['Reorder', column.label, column.group].filter(Boolean).join(' ')} aria-pressed={current?.key === column.key}
                 title="Drag or use Up and Down" aria-keyshortcuts="ArrowUp ArrowDown"
                 onfocus={() => { selected = column.key; }} onclick={() => { selected = column.key; }} onkeydown={keydown}>
                 <span class="column-name">{column.label}</span>
@@ -79,9 +79,9 @@
   ol { list-style: none; margin: 0; padding: 0; }
   li { position: relative; padding-block: 0; }
   .order { display: flex; align-items: center; gap: inherit; flex: 1; min-width: 0; padding: 0; font: inherit; text-align: left; }
-  .order, .visibility { background: transparent; border-color: transparent; }
-  .visibility[aria-pressed] { background: transparent; border-color: transparent; color: inherit; }
-  .visibility[aria-pressed="false"], .grip { color: var(--color-text-3); }
+  /* Its icon says whether a column shows, and its row which one is selected. */
+  .order, li > :global(.visibility[aria-pressed]) { background: transparent; border-color: transparent; color: inherit; }
+  li > :global(.visibility[aria-pressed="false"]), .grip { color: var(--color-text-3); }
   .column-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .grip { display: grid; place-items: center; flex: none; margin-inline-start: auto; width: var(--control-height); height: var(--control-height); cursor: grab; touch-action: none; user-select: none; }
   small + .grip { margin-inline-start: 0; }

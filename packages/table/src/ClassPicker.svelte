@@ -15,7 +15,7 @@
 </script>
 
 {#snippet choice(key: string, label: string, count: number, close: () => void)}
-  <ChoiceRow {label} ariaLabel={label} detail={count.toLocaleString()} selected={value === key}
+  <ChoiceRow {label} detail={count.toLocaleString()} selected={value === key}
     onselect={() => { value = key; close(); }} {@attach mark(classMark(key))} />
 {/snippet}
 <Popover label="Filter by class" width={280} align="end" onopen={() => { query = ''; }}>

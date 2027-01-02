@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { geographyOptions, networkApplies, networkFields, onEarth } from 'network';
+  import { geographyOptions, networkApplies, networkFields, onEarth, type NetworkColors } from 'network';
   import NetworkAppearance from 'network/NetworkAppearance.svelte';
   import { applies } from 'preferences';
   import { tick } from 'svelte';
   import { getNotices } from 'ui';
   import Dialog from 'ui/Dialog.svelte';
   import Icon from 'ui/Icon.svelte';
+  import IconButton from 'ui/IconButton.svelte';
+  import PropertyRow from 'ui/PropertyRow.svelte';
   import SearchField from 'ui/SearchField.svelte';
   import SectionNav from 'ui/SectionNav.svelte';
   import { fields, sections, type AppFields, type AppPreferences, type SettingKey, type SiteRenderer } from '../preferences.js';
@@ -13,8 +15,10 @@
   import SettingControl from './SettingControl.svelte';
   import SettingsHeading from './SettingsHeading.svelte';
 
-  let { preferences, site, geographic, versions, onclose }: {
+  let { preferences, site, geographic, colors, versions, onclose }: {
     preferences: AppPreferences; site: SiteRenderer;
+    /** What the network draws in. */
+    colors: NetworkColors;
     /** Whether the case open places its buses on the earth. */
     geographic: boolean;
     /** The solver's version and its components', once it has answered. */
@@ -98,21 +102,19 @@
                   {@const control = `${id}-${key}`}
                   {@const label = section.id === 'appearance' ? setting.label : `${section.label} ${setting.group} ${setting.label}`}
                   {#if setting.group && (index === 0 || fields[keys[index - 1]!].group !== setting.group)}<h4>{setting.group}</h4>{/if}
-                  <div class="property-row preference" role="group" aria-label={label} tabindex="-1">
-                    <div class="preference-name"><label for={control}>{setting.label}</label>
-                      <button type="button" disabled={!preferences.modified(key)} class="c-icon-btn reset" aria-label={`Reset ${label}`} title="Reset to default"
-                        onclick={event => reset([key], label, event.currentTarget.closest<HTMLElement>('.preference')!)}><Icon name="undo" /></button>
-                    </div>
-                    <div class="property-control">
-                      <SettingControl {setting} value={key === 'geography' ? maps.selected.key : value[key]} {label} id={control} maps={maps.choices} disabled={!enabled(key)}
+                  <div class="preference" role="group" aria-label={label} tabindex="-1">
+                    <IconButton class="reset" label={`Reset ${label}`} icon="undo" title="Reset to default" disabled={!preferences.modified(key)}
+                      onclick={event => reset([key], label, event.currentTarget.closest<HTMLElement>('.preference')!)} />
+                    <PropertyRow label={setting.label} id={control}>
+                      <SettingControl {setting} value={key === 'geography' ? maps.selected.key : value[key]} {label} id={control} unset={key in colors ? colors[key as keyof NetworkColors] : undefined} maps={maps.choices} disabled={!enabled(key)}
                         unavailable={key === 'defaultProjection' && !drawn.earth ? 'globe' : undefined}
                         onchange={next => preferences.set({ [key]: next })} />
-                    </div>
+                    </PropertyRow>
                   </div>
                 {/each}
               {/snippet}
               {#if section.id === 'network' && (!words.length || matchingStyles)}
-                <NetworkAppearance {preferences}>
+                <NetworkAppearance {preferences} {colors}>
                   {@render rows(section.matches.filter(key => fields[key].group === 'Layers'))}
                 </NetworkAppearance>
                 {@render rows(section.matches.filter(key => fields[key].group !== 'Layers'))}
@@ -131,8 +133,11 @@
 
 <style>
   .preferences-bar { padding: var(--spacing-2xs) var(--spacing-lg) var(--spacing-xs); }
-  .preference-name { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-xs); min-width: 0; }
-  .preference-name label { display: flex; flex: 1; align-items: center; min-height: var(--control-height); }
+  /* A setting's reset stands at the end of its name, over the row and not of it: its press is its own. */
+  .preference { display: grid; grid-template-columns: var(--property-columns); column-gap: var(--spacing-md); align-items: center; }
+  .preference > :global(.property-row) { grid-area: 1 / 1 / auto / -1; }
+  .preference > :global(.reset) { grid-area: 1 / 1; justify-self: end; z-index: 1; }
+  .preference :global(.property-label) { padding-inline-end: calc(var(--control-height) + var(--spacing-xs)); }
   .found { color: var(--color-text-2); font: var(--type-caption); white-space: nowrap; }
   .preferences-empty { display: grid; justify-items: start; gap: var(--spacing-md); padding-block: var(--spacing-lg); }
 </style>

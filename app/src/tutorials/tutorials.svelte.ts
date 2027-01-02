@@ -1,4 +1,3 @@
-import type { Reading } from 'library';
 import type { Workspace } from '../workspace.svelte.js';
 import { tutorials, type Step, type Tutorial } from './steps.js';
 
@@ -44,11 +43,11 @@ export class Tutorials {
     return { kind: 'finished', tutorial, next: after.find(other => !this.completed.has(other.id)) ?? null } as const;
   });
 
-  /** Starts `tutorial` on the case open, or on the tutorials' own case, opened from the library as `reading` follows. */
-  start = async (tutorial: Tutorial, reading: Reading = {}) => {
+  /** Starts `tutorial` on the case open, or on the tutorials' own case, opened from the library unless `signal` ends it. */
+  start = async (tutorial: Tutorial, signal?: AbortSignal) => {
     const { workspace } = this;
     if (workspace.session) workspace.dialogs.close('tutorials');
-    else if (!await workspace.openCase(async () => ({ entry: await workspace.find(({ stem }) => stem === tutorialCase, tutorialCase) }), reading)) return;
+    else if (!await workspace.openCase(async () => ({ entry: await workspace.find(({ stem }) => stem === tutorialCase, tutorialCase) }), signal)) return;
     this.#finished = null;
     this.#running = { tutorial, at: 0 };
   };

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from 'svelte';
   import Toasts from './Toasts.svelte';
-  import Icon from './Icon.svelte';
+  import IconButton from './IconButton.svelte';
   import { observeViewport, viewportBounds } from './viewport.js';
 
   let { label, closeLabel = 'Close', compact = false, busy = false, back, onclose, children, footer, leading, titleControls }: {
@@ -41,6 +41,8 @@
     });
     // Moving focus off a canvas fires Latkit's hover listeners. Their reads must not remount this dialog.
     untrack(() => modal.showModal());
+    // A command beside the title acts at once, so a dialog does not open on one. It may on a tab.
+    if (document.activeElement?.matches('.title-controls :not([role="tab"])')) modal.querySelector<HTMLElement>('header > :last-child')!.focus({ preventScroll: true });
     ready = true;
     return () => {
       removed = true;
@@ -76,12 +78,12 @@
   }}>
   <header>
     {#if back}
-      <button type="button" class="c-icon-btn dialog-back" aria-label={back.label} title={back.label}
-        disabled={busy} onclick={back.run} {@attach node => { node.focus({ preventScroll: true }); }}><Icon name="previous" /></button>
+      <IconButton class="dialog-back" label={back.label} icon="previous" disabled={busy} onclick={back.run}
+        {@attach node => { node.focus({ preventScroll: true }); }} />
     {/if}
     <h2 id={heading} class={{ fill: !titleControls }}>{label}</h2>
     {#if titleControls}<div class="title-controls">{@render titleControls()}</div>{/if}
-    <button type="button" class="c-icon-btn" aria-label={closeLabel} title={closeLabel} onclick={onclose}><Icon name="close" /></button>
+    <IconButton label={closeLabel} icon="close" onclick={onclose} />
   </header>
   <div class="dialog-content">
     <div class="dialog-body">{@render children()}</div>
@@ -111,17 +113,17 @@
   header { display: flex; flex-wrap: wrap; align-items: center; flex-shrink: 0; min-height: var(--control-height); padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-xs) var(--spacing-lg); }
   h2 { min-width: 0; font: var(--type-title); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fill { flex: 1; }
-  header > .dialog-back { margin-inline: calc(-1 * var(--spacing-sm)) var(--spacing-xs); }
+  header > :global(.dialog-back) { margin-inline: calc(-1 * var(--spacing-sm)) var(--spacing-xs); }
   .title-controls { display: flex; flex: 1; align-items: center; min-width: 0; margin-inline-start: var(--spacing-md); }
   footer { position: relative; display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; justify-content: flex-end; gap: var(--spacing-sm); padding: var(--spacing-md) var(--spacing-lg); }
   footer :global(.primary) { min-width: 64px; }
   .footer-leading { min-width: 0; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); margin-inline-end: auto; }
   .dialog-content { position: relative; display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
   .dialog-body { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; flex-direction: column; }
-  .dialog-body :global(.dialog-form) { display: flex; flex: 1; min-height: 0; max-width: none; }
+  .dialog-body :global(.dialog-form) { display: flex; flex: 1; min-height: 0; }
   @media (max-width: 767px) {
     dialog:not(.compact) { inline-size: var(--dialog-viewport-width, 100vw); block-size: var(--dialog-viewport-height, 100dvh); margin: 0; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); border: 0; border-radius: 0; }
-    header > button { margin-inline-start: auto; }
+    header > :global(button) { margin-inline-start: auto; }
     .title-controls { overflow-x: auto; }
   }
   @media (forced-colors: active) { dialog { border: 2px solid CanvasText; } }

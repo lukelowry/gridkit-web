@@ -6,6 +6,7 @@
   import { getAbortSignal, tick, untrack } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
   import Icon from './Icon.svelte';
+  import IconButton from './IconButton.svelte';
   import ResizeHandle from './ResizeHandle.svelte';
 
   let {
@@ -354,8 +355,7 @@
                 {/if}
               </button>
               {#if oncolumnmenu && head.menu}
-                <button type="button" class="vt__menu c-icon-btn" {tabindex} aria-label={name + ' column options'} aria-haspopup="menu"
-                  onclick={event => columnMenu(event, head)}><Icon name="more" /></button>
+                <IconButton class="vt__menu" {tabindex} label={name + ' column options'} icon="more" aria-haspopup="menu" onclick={event => columnMenu(event, head)} />
               {/if}
               {#if index !== 0 || viewportWidth > 0}
                 <ResizeHandle edge="right" inline {tabindex} value={sizes[index]!} min={columnWidth.min} max={index === 0 ? idMax : columnWidth.max}
@@ -413,12 +413,7 @@
   .vt > .vt__measure { position: absolute; height: var(--vt-row-h); contain: strict; visibility: hidden; pointer-events: none; }
   .vt__empty { position: sticky; left: 0; width: 100%; padding: calc(2 * var(--spacing-lg)) var(--spacing-lg); text-align: center; }
   .vt__surface { position: relative; min-width: 100%; }
-  .vt__menu { display: none; position: absolute; inset-inline-end: var(--spacing-xs); }
-  @media (pointer: coarse) {
-    .vt__header { --resize-mark: var(--color-border); }
-    .vt__menu { display: inline-flex; }
-    .vt__head:has(.vt__menu) .vt__sort { padding-inline-end: var(--control-height); }
-  }
+  .vt__head > :global(.vt__menu) { display: none; position: absolute; inset-inline-end: var(--spacing-xs); }
   .vt__header { --resize-mark: var(--color-outline); position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: var(--vt-cols); height: var(--vt-head-h); border-bottom: 1px solid var(--color-divider); background: var(--color-surface-1); }
   .vt__header:hover { --resize-mark: var(--color-border); }
   .vt__head { position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; padding-inline: var(--spacing-md); }
@@ -432,7 +427,8 @@
   /* Opaque, as the ID is what the other cells scroll under. */
   .vt__row:hover { background: linear-gradient(var(--color-row-hover) 0 0) var(--color-surface-1); }
   .vt__row--selected { background: var(--color-selected); }
-  .vt:focus-visible .vt__row--active { outline: var(--focus-ring); outline-offset: calc(-1 * var(--focus-width)); }
+  /* Over the ID, which is over the other cells. */
+  .vt:focus-visible .vt__row--active::after { content: ''; position: absolute; inset: 0; z-index: 2; outline: var(--focus-ring); outline-offset: calc(-1 * var(--focus-width)); pointer-events: none; }
   .vt__cell { display: flex; align-items: center; min-width: 0; padding-inline: var(--spacing-md); overflow: hidden; font-variant-numeric: tabular-nums; }
   .vt__numeric { text-align: right; }
   .vt__numeric.vt__cell, .vt__numeric .vt__sort { justify-content: flex-end; }
@@ -446,7 +442,12 @@
     .vt-shell { --vt-head-h: max(52px, calc(1lh + 17px)); }
     .vt { --vt-row-h: max(var(--spacing-touch-h), calc(1lh + 13px)); }
     .vt__sort { min-height: 44px; }
-    .vt__head { padding-inline-end: var(--spacing-xl); }
+    .vt__head > :global(.vt__menu) { display: inline-flex; }
+    .vt__head:has(:global(.vt__menu)) .vt__sort { padding-inline-end: var(--control-height); }
   }
-  @media (forced-colors: active) { .vt__row--selected { outline: 1px solid Highlight; background: Highlight; color: HighlightText; } .vt__row--selected .vt__identity { color: HighlightText; } }
+  /* Left to adjust the row, the browser backs its text with the page's color. */
+  @media (forced-colors: active) {
+    .vt__row--selected, .vt__row--selected:hover { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+    .vt:focus-visible .vt__row--selected::after { outline-color: HighlightText; outline-offset: calc(-2 * var(--focus-width)); }
+  }
 </style>

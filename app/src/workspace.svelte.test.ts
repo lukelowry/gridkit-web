@@ -139,7 +139,7 @@ function slowCase(name = 'example') {
 
 it.each(['cancel', 'dispose'])('discards a late library response after %s', async action => {
   const { entry, open, finish } = slowCase(), { app, worker } = testWorkspace({ library: testLibrary(entry) }), request = new AbortController();
-  const pending = app.openCase({ entry }, { signal: request.signal });
+  const pending = app.openCase({ entry }, request.signal);
   await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
   if (action === 'cancel') request.abort(); else app.dispose();
   finish[0]!(smallCase());
@@ -152,15 +152,15 @@ it.each(['cancel', 'dispose'])('discards a late library response after %s', asyn
 });
 
 it('reads a case once, before its state is chosen, and opens it from there', async () => {
-  const { entry, open, finish } = slowCase(), { app, worker } = testWorkspace(), file = smallCase(), progress = vi.fn();
+  const { entry, open, finish } = slowCase(), { app, worker } = testWorkspace(), file = smallCase(), total = entry.size;
   app.opening.read(entry);
   app.opening.read(entry);
-  expect(app.opening.busy).toBe(false);
+  expect([app.opening.busy, app.opening.arrived]).toEqual([false, { received: 0, total }]);
   finish[0]!(file);
   await vi.waitFor(() => expect(worker).toHaveBeenCalledOnce());
-  expect(app.session).toBeNull();
-  expect(await app.openCase({ entry, state: null }, { progress })).toBe(true);
-  expect(progress).toHaveBeenLastCalledWith(file.size);
+  expect([app.session, app.opening.arrived]).toEqual([null, { received: file.size, total }]);
+  expect(await app.openCase({ entry, state: null })).toBe(true);
+  expect(app.opening.arrived).toBeNull();
   expect(open).toHaveBeenCalledOnce();
   expect(worker).toHaveBeenCalledOnce();
   // What it opened with stays open once the library is gone.
@@ -176,6 +176,7 @@ it('drops a case read ahead for another, and one let go, and reads it again when
   expect([aborted(one), aborted(other)]).toEqual([[true], [false]]);
   app.opening.release();
   expect(aborted(other)).toEqual([true]);
+  expect(app.opening.arrived).toBeNull();
   const opened = app.openCase({ entry: one.entry });
   await vi.waitFor(() => expect(one.open).toHaveBeenCalledTimes(2));
   one.finish[1]!(smallCase());
@@ -188,6 +189,7 @@ it('says nothing of a case read ahead that failed until it is opened, then reads
   app.opening.read(entry);
   finish[0]!();
   await new Promise(resolve => setTimeout(resolve));
+  expect(app.opening.arrived).toBeNull();
   expect(app.notices.list).toEqual([]);
   const again = app.openCase({ entry });
   await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(2));

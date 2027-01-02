@@ -1,13 +1,16 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { colormaps, type ColormapName, type Length } from 'latkit';
-  import { paletteColors, settingCss, type PaletteSetting } from 'mapping';
-  import { getNotices } from 'ui';
+  import { paletteColors, rampCss, type PaletteSetting } from 'mapping';
   import type { AppSetting } from '../preferences.js';
-  import Icon from 'ui/Icon.svelte';
+  import ColorInput from 'ui/ColorInput.svelte';
+  import IconButton from 'ui/IconButton.svelte';
   import LengthInput from 'ui/LengthInput.svelte';
-  let { setting, value, label, id, maps = [], unavailable, disabled = false, onchange }: {
+  import Swatch from 'ui/Swatch.svelte';
+  let { setting, value, label, id, unset, maps = [], unavailable, disabled = false, onchange }: {
     setting: AppSetting; value: unknown; label: string; id: string; disabled?: boolean;
+    /** What is drawn while a color is empty. */
+    unset?: string | undefined;
     /** The maps to choose among. */
     maps?: readonly { readonly key: string; readonly label: string }[];
     /** A choice that cannot be made now. */
@@ -16,10 +19,6 @@
   } = $props();
   /** latkit's ramps by kind, as a palette chooses among them. */
   const ramps = ['sequential', 'diverging', 'cyclic'].map(kind => [kind, colormaps().filter(map => map.kind === kind)] as const);
-  let error = $state('');
-  $effect(() => { void value; void disabled; error = ''; });
-  getNotices().watch(() => error ? `${label}: ${error}` : '');
-
   const title = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
   /** A choice's options in order, those sharing a heading in a run beneath it. */
   const runs = $derived.by(() => {
@@ -65,21 +64,11 @@
     {#if setting.unit}<span class="c-field__suffix">{setting.unit}</span>{/if}
   </span>
 {:else if setting.kind === 'color'}
-  <div class="c-color-field">
-    <input {disabled} type="color" aria-label={`${label} picker`} value={String(value).slice(0, 7) || '#808080'}
-      oninput={event => onchange(event.currentTarget.value)} />
-    <input {disabled} {id} aria-label={label} aria-invalid={!!error || undefined} aria-describedby={error ? id + '-error' : undefined} placeholder="Theme" value={String(value)} spellcheck="false"
-      maxlength="9"
-      onchange={event => {
-        const result = setting.schema.safeParse(event.currentTarget.value.trim());
-        error = result.success ? '' : 'Use a six- or eight-digit hex color.';
-        if (result.success) onchange(result.data);
-      }} />
-  </div>
+  <ColorInput {id} {disabled} {label} {unset} placeholder="Theme" value={String(value)} onchange={color => onchange(color ?? '')} />
 {:else if setting.kind === 'palette'}
   {@const colors = Array.isArray(value) ? value as readonly string[] : null}
-  <div class="c-palette-field">
-    <i class="c-ramp" style:background={settingCss(value as PaletteSetting)}></i>
+  <span class="palette">
+    <span class="ramp"><i class="c-ramp" style:background={rampCss(value as PaletteSetting)}></i></span>
     <!-- Custom starts from the ramp chosen, five of its colors to change. -->
     <select {disabled} {id} aria-label={label} value={colors ? '' : String(value)}
       onchange={event => onchange(event.currentTarget.value || paletteColors(value as ColormapName))}>
@@ -88,21 +77,20 @@
         <optgroup label={title(kind)}>{#each maps as map (map.name)}<option value={map.name}>{map.label}</option>{/each}</optgroup>
       {/each}
     </select>
-    {#if colors}
-      <div class="stops">
-        {#each colors as color, index (index)}
-          <input {disabled} type="color" aria-label={`${label} color ${index + 1}`} value={color}
-            onchange={event => onchange(colors.with(index, event.currentTarget.value))} />
-        {/each}
-        <span class="ends">
-          <button type="button" class="c-icon-btn" aria-label={`Add a color to ${label}`} title="Add a color" disabled={disabled || colors.length >= 9}
-            onclick={() => onchange([...colors, colors.at(-1)])}><Icon name="add" /></button>
-          <button type="button" class="c-icon-btn" aria-label={`Remove the last color from ${label}`} title="Remove the last color" disabled={disabled || colors.length <= 2}
-            onclick={() => onchange(colors.slice(0, -1))}><Icon name="remove" /></button>
-        </span>
-      </div>
-    {/if}
-  </div>
+  </span>
+  {#if colors}
+    <span class="stops">
+      {#each colors as color, index (index)}
+        <Swatch {disabled} label={`${label} color ${index + 1}`} {color} onchange={color => onchange(colors.with(index, color))} />
+      {/each}
+      <span class="ends">
+        <IconButton label={`Add a color to ${label}`} icon="add" title="Add a color" disabled={disabled || colors.length >= 9}
+          onclick={() => onchange([...colors, colors.at(-1)])} />
+        <IconButton label={`Remove the last color from ${label}`} icon="remove" title="Remove the last color" disabled={disabled || colors.length <= 2}
+          onclick={() => onchange(colors.slice(0, -1))} />
+      </span>
+    </span>
+  {/if}
 {:else if setting.kind === 'geography'}
   <select {id} aria-label={label} {disabled} value={String(value)} onchange={event => onchange(event.currentTarget.value)}>
     {#each maps as map (map.key)}<option value={map.key}>{map.label}</option>{/each}
@@ -112,11 +100,12 @@
     onchange={event => onchange(event.currentTarget.value)} />
 {/if}
 
-<span class="sr-only" id={id + '-error'}>{error}</span>
-
 <style>
-  .c-palette-field { display: grid; gap: var(--spacing-compact); min-width: 0; }
+  /* A ramp and its name stand as a color and its value do. */
+  .palette { display: flex; gap: var(--spacing-compact); min-width: 0; }
+  .ramp { flex: none; inline-size: var(--control-height); padding: 3px; border-radius: var(--radius-md); background: var(--color-fill); }
+  .ramp i { height: 100%; }
   .stops { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-compact); }
-  .stops input { inline-size: 28px; padding: 0; }
+  .stops :global(input) { inline-size: 28px; }
   .ends { display: flex; gap: var(--spacing-compact); }
 </style>

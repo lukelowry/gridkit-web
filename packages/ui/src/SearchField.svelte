@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import type { HTMLInputAttributes } from 'svelte/elements';
   import Icon from './Icon.svelte';
+  import IconButton from './IconButton.svelte';
 
   let {
     label,
@@ -43,10 +44,10 @@
   />
   {@render trailing?.()}
   {#if value}
-    <button
-      type="button"
-      class="c-icon-btn search-field__clear"
-      aria-label="Clear search"
+    <IconButton
+      class="search-field__clear"
+      icon="close"
+      label="Clear search"
       onpointerdown={() => { resumeTyping = document.activeElement === input; }}
       onmousedown={event => { if (resumeTyping) event.preventDefault(); }}
       onpointercancel={() => { resumeTyping = false; }}
@@ -57,8 +58,8 @@
         value = '';
         if (typing) input?.focus({ preventScroll: true });
         else focus();
-      }}><Icon name="close" /></button
-    >
+      }}
+    />
   {/if}
 </div>
 
@@ -70,12 +71,12 @@
     display: none;
   }
   /* Within the field's border, so the field keeps its height as the button comes. */
-  .search-field__clear {
+  .search-field > :global(.search-field__clear) {
     flex: none;
     margin-block: -1px;
     margin-inline-end: calc(-1 * var(--spacing-xs));
   }
-  .search-field__clear :global(svg) {
+  .search-field > :global(.search-field__clear svg) {
     inline-size: 0.75rem;
     block-size: 0.75rem;
   }

@@ -3,7 +3,7 @@ export { checkMapping, expression, fieldOfMapping, mappingSchema, type Mapping, 
 export { defaultMapping, shared } from './defaults.js';
 export { extentOf, linearCurve, type Curve } from './curve.js';
 export {
-  categorical, categoryNames, curvedPalette, drawn, paletteColors, paletteSetting, settingCss, type Look, type Palette, type PaletteSetting,
+  categorical, categoryNames, curvedPalette, drawn, paletteColors, paletteSetting, rampCss, type Look, type Palette, type PaletteSetting,
 } from './palettes.js';
 
 // The rows of the mappings panel, and what an editor of any mapping needs of it.

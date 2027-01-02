@@ -9,22 +9,24 @@
     output: Derived; baseHz: number; at: { readonly x: number; readonly y: number }; onclose: () => void;
   } = $props();
   let details = $state(false);
+  const rows = $derived([
+    ...output.output === 'busFrequency' ? [['Case frequency', baseHz + ' Hz']] : [],
+    ['Input', outputIds.angle], ['Calculation', output.calculation], ['Unit', output.unit],
+    ['Held at', 'First sample, repeated times, event crossings'], ['No value', 'Missing angle'],
+  ]);
 </script>
 
 {#if details}
   <Dialog label={output.label} compact {onclose}>
-    <div class="property-list">
-      {#if output.output === 'busFrequency'}
-        <div class="property-row"><span>Case frequency</span><strong>{baseHz} Hz</strong></div>
-      {/if}
-      <div class="property-row"><span>Input</span><span>{outputIds.angle}</span></div>
-      <div class="property-row"><span>Calculation</span><span>{output.calculation}</span></div>
-      <div class="property-row"><span>Unit</span><span>{output.unit}</span></div>
-      <div class="property-row"><span>Held at</span><span>First sample, repeated times, event crossings</span></div>
-      <div class="property-row"><span>No value</span><span>Missing angle</span></div>
-    </div>
+    <dl class="property-list">
+      {#each rows as [name, value] (name)}<div class="property-row"><dt>{name}</dt><dd>{value}</dd></div>{/each}
+    </dl>
   </Dialog>
 {:else}
   <Menu {at} label={output.label + ' column options'} groups={[[{ label: 'Calculation details', popup: 'dialog', run: () => { details = true; } }]]}
     onclose={() => queueMicrotask(() => { if (!details) onclose(); })} />
 {/if}
+
+<style>
+  dl { margin: 0; }
+</style>

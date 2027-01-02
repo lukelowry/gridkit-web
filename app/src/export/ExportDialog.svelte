@@ -12,6 +12,7 @@
   import Dialog from 'ui/Dialog.svelte';
   import Icon from 'ui/Icon.svelte';
   import LoadingBar from 'ui/LoadingBar.svelte';
+  import PropertyRow from 'ui/PropertyRow.svelte';
   import TabList from 'ui/TabList.svelte';
   import SettingControl from '../settings/SettingControl.svelte';
   import ExportPreview from './ExportPreview.svelte';
@@ -194,15 +195,12 @@
 {#snippet row(key: keyof typeof exportFields)}
   {@const label = exportFields[key].label}
   {@const value = key === 'exportSize' ? sizeKey : key === 'exportWidth' ? pixels[0] : key === 'exportHeight' ? pixels[1] : settings[key]}
-  <div class="property-row">
-    <label for="{id}-{key}">{label}</label>
-    <div class="property-control">
-      <SettingControl setting={fields[key]} {value} {label} id="{id}-{key}" onchange={next => {
-        if (key === 'exportFraming') placement = undefined;
-        preferences.set({ [key]: next });
-      }} />
-    </div>
-  </div>
+  <PropertyRow {label} id="{id}-{key}">
+    <SettingControl setting={fields[key]} {value} {label} id="{id}-{key}" onchange={next => {
+      if (key === 'exportFraming') placement = undefined;
+      preferences.set({ [key]: next });
+    }} />
+  </PropertyRow>
 {/snippet}
 
 {#snippet editor(expanded: boolean)}
@@ -244,6 +242,8 @@
         {:else}
           <p class="c-error" role="alert" id="{id}-time-error">End must be after start.</p>
         {/if}
+      </figure>
+      <div class="controls">
         {#if movie}
           <fieldset class="clip" disabled={locked}>
             {#if timed}
@@ -262,40 +262,34 @@
             </div>
           </fieldset>
         {/if}
-      </figure>
-      <div class="panel" id="{id}-panel" role="tabpanel" aria-labelledby="{id}-{kind}" tabindex={locked ? 0 : undefined}>
-        <fieldset disabled={locked}>
-          <legend>Composition</legend>
-          {@render row('exportFraming')}
-          {#if request.plot}
-            <div class="property-row">
-              <span>Plot</span>
-              <label class="include"><input type="checkbox" checked={settings.exportPlot}
-                onchange={event => preferences.set({ exportPlot: event.currentTarget.checked })} />{exportFields.exportPlot.label}</label>
-            </div>
-          {/if}
-          {@render row('exportText')}
-          {#if movie}{@render row('exportOrbit')}{/if}
-        </fieldset>
-        <fieldset disabled={locked}>
-          <legend>Output</legend>
-          {#if !movie}{@render row('exportFormat')}{/if}
-          {@render row('exportSize')}
-          {#if sizeKey === 'custom'}
-            {@render row('exportWidth')}
-            {@render row('exportHeight')}
-            {#if adjusted}<p class="adjustment" role="status">Adjusted to {pixels[0]} × {pixels[1]} px for MP4.</p>{/if}
-          {/if}
-          {#if !preset}{@render row('exportScale')}{/if}
-          {#if movie}
-            {@render row('exportFrameRate')}
-            {@render row('exportVideoQuality')}
-          {:else if format === 'jpeg'}
-            {@render row('exportQuality')}
-          {:else}
-            {@render row('exportBackground')}
-          {/if}
-        </fieldset>
+        <div class="panel" id="{id}-panel" role="tabpanel" aria-labelledby="{id}-{kind}" tabindex={locked ? 0 : undefined}>
+          <fieldset disabled={locked}>
+            <legend>Composition</legend>
+            {@render row('exportFraming')}
+            {#if request.plot}{@render row('exportPlot')}{/if}
+            {@render row('exportText')}
+            {#if movie}{@render row('exportOrbit')}{/if}
+          </fieldset>
+          <fieldset disabled={locked}>
+            <legend>Output</legend>
+            {#if !movie}{@render row('exportFormat')}{/if}
+            {@render row('exportSize')}
+            {#if sizeKey === 'custom'}
+              {@render row('exportWidth')}
+              {@render row('exportHeight')}
+              {#if adjusted}<p class="adjustment" role="status">Adjusted to {pixels[0]} × {pixels[1]} px for MP4.</p>{/if}
+            {/if}
+            {#if !preset}{@render row('exportScale')}{/if}
+            {#if movie}
+              {@render row('exportFrameRate')}
+              {@render row('exportVideoQuality')}
+            {:else if format === 'jpeg'}
+              {@render row('exportQuality')}
+            {:else}
+              {@render row('exportBackground')}
+            {/if}
+          </fieldset>
+        </div>
       </div>
     {/if}
   </div>
@@ -338,25 +332,24 @@
 {/if}
 
 <style>
-  .export { display: grid; grid-template-columns: minmax(0, 1fr) clamp(19rem, 32%, 22rem); flex: 1; min-height: 0; }
+  .export { display: grid; grid-template: "picture panel" minmax(0, 1fr) "clip panel" auto / minmax(0, 1fr) clamp(20rem, 32%, 22rem); flex: 1; min-height: 0; }
+  .controls { display: contents; }
   .unavailable { grid-column: 1 / -1; place-self: center; margin: var(--spacing-lg); }
-  figure { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; gap: var(--spacing-md);
-    margin: 0; padding: var(--spacing-md) var(--spacing-lg) var(--spacing-lg); background: var(--color-surface-2); }
-  .clip { flex: none; display: grid; gap: var(--spacing-sm); font: var(--type-compact); }
-  .timeline, .interval, .interval label, .interval button, .include { display: flex; align-items: center; gap: var(--spacing-sm); }
+  figure { grid-area: picture; position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; gap: var(--spacing-md);
+    margin: 0; padding: var(--spacing-md) var(--spacing-lg); background: var(--color-surface-2); }
+  .clip { grid-area: clip; flex: none; display: grid; padding: 0 var(--spacing-lg) var(--spacing-lg); background: var(--color-surface-2); gap: var(--spacing-sm); font: var(--type-compact); }
+  .timeline, .interval, .interval label, .interval button { display: flex; align-items: center; gap: var(--spacing-sm); }
   .timeline input { flex: 1; min-width: 0; }
   .timeline span { min-width: 5.5em; text-align: right; font-variant-numeric: tabular-nums; }
   .interval { flex-wrap: wrap; gap: var(--spacing-sm) var(--spacing-lg); }
   .interval .c-field { width: 6.25rem; }
   .interval select { width: 5.75rem; }
   .interval button { margin-inline-start: auto; padding-inline: var(--spacing-xs); }
-  .panel { min-height: 0; padding: var(--spacing-lg); overflow: auto; overscroll-behavior: contain; }
+  .panel { --property-columns: 32% minmax(0, 1fr); grid-area: panel; min-height: 0; padding: var(--spacing-lg); overflow: auto; overscroll-behavior: contain; }
   fieldset + fieldset { margin-top: var(--spacing-xl); }
   legend { margin-bottom: var(--spacing-sm); padding: 0; font: var(--type-label); font-weight: var(--weight-emphasis); }
   .panel fieldset { gap: 0; }
-  .property-row { --property-columns: 32% minmax(0, 1fr); gap: 0 var(--spacing-sm); }
-  .property-control :global(.c-field input), .clip input[type="number"] { text-align: right; }
-  .include { min-height: var(--control-height); cursor: pointer; }
+  .panel :global(.c-field input), .clip input[type="number"] { text-align: right; }
   figure > .c-error { margin: auto 0 0; }
   .adjustment { margin: 0; color: var(--color-text-2); font: var(--type-compact); }
   .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--spacing-sm); }
@@ -368,18 +361,28 @@
   .export-progress::-webkit-progress-bar { background: var(--color-divider); }
   .export-progress::-webkit-progress-value { background: var(--color-primary-text); }
   .export-progress::-moz-progress-bar { background: var(--color-primary-text); }
-  @media (max-width: 767px) {
+  @media (max-width: 639px), (max-width: 767px) and (min-height: 561px) {
     .export { display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; }
     .export figure { flex: none; }
-    figure { gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-md) var(--spacing-md); }
+    figure { gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-md); }
+    .clip { padding: 0 var(--spacing-md) var(--spacing-md); }
     .export figure :global(.picture-area) { flex: none; height: clamp(168px, min(38dvh, var(--preview-height)), 380px); }
     .panel { flex: none; overflow: visible; padding: var(--spacing-md); }
+    .details { column-gap: var(--spacing-sm); }
+    .unavailable { margin: auto; padding: var(--spacing-lg); }
+  }
+  /* A window too short for the clip under its picture: it heads the column beside it, which scrolls. */
+  @media (min-width: 640px) and (max-height: 560px) {
+    .export { grid-template-areas: "picture controls"; grid-template-rows: minmax(0, 1fr); }
+    .controls { display: block; grid-area: controls; overflow: auto; overscroll-behavior: contain; }
+    .clip { padding-block: var(--spacing-md) var(--spacing-sm); background: none; }
+    .panel { overflow: visible; }
+  }
+  @media (max-width: 767px), (max-height: 560px) {
     .interval { display: grid; grid-template-columns: 1fr 1fr; gap: var(--spacing-sm); }
     .interval label { justify-content: space-between; min-width: 0; }
     .interval select, .interval .c-field { min-width: 0; width: min(66%, 6.25rem); }
     .interval .c-field input { padding-inline: 0; }
     .interval button { padding-inline: 0; }
-    .details { column-gap: var(--spacing-sm); }
-    .unavailable { margin: auto; padding: var(--spacing-lg); }
   }
 </style>

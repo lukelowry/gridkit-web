@@ -12,7 +12,7 @@
   i { width: 8px; height: 3px; border-radius: 2px; background: var(--color-control-border); }
   i.current { width: 16px; background: var(--color-text-1); }
   i.filled { background: var(--color-primary-text); }
-  :global(:root[data-motion="full"]) i { transition: width 200ms cubic-bezier(0.16, 1, 0.3, 1), background-color 200ms; }
+  :global(:root[data-motion="full"]) i { transition: width 200ms var(--ease-out), background-color 200ms; }
   @media (forced-colors: active) {
     i { background: GrayText; }
     i:is(.current, .filled) { background: Highlight; }

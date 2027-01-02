@@ -1,7 +1,7 @@
 import type { WantedOutput } from 'formats';
 import fixture from 'formats/test/small.case.json';
 import { expect, it, vi } from 'vitest';
-import { openState, outputsOf, testNetwork, withDc } from '../test/network.js';
+import { markOf, openState, outputsOf, palettes, testNetwork, withDc } from '../test/network.js';
 
 const partition = { name: 'Network', partitions: [{ name: 'East', internal: [1] }, { name: 'West', internal: [2] }] };
 const runOf = (outputs: Parameters<typeof outputsOf>[0]) => ({
@@ -47,6 +47,24 @@ it('maps a property, puts back what it inherits, and turns that off too', async 
   // Each mark resets on its own.
   expect(row('branches/width').mapping).toMatchObject({ field: 'mon.p1' });
   expect(resets()).toEqual([false, true]);
+});
+
+it('says what draws in each color setting and each mark, set or not', async () => {
+  const { network, row, preferences } = await testNetwork(), { light, dark } = palettes;
+  expect(network.colors).toMatchObject({ networkBackground: light.background, networkLandColor: light.surface, networkMapColor: light.line,
+    networkTextColor: light.text, networkGridColor: light.grid, networkOceanColor: light.water, flowColor: light.background,
+    hoverColor: light.hover, selectionColor: light.selected });
+  const switched = () => JSON.stringify(markOf(network.draw({ recorded: [], switching: true }), 'branches')!.color);
+  expect(switched()).toContain(network.colors.outOfServiceColor);
+  // A branch draws in its buses' colors until it has its own.
+  expect(network.colors.buses).toMatch(/^linear-gradient\(.*#860f27/);
+  expect(network.colors.branches).toBe(network.colors.buses);
+  row('branches/color').choose('params.R');
+  expect(network.colors.branches).not.toBe(network.colors.buses);
+  row('buses/color').remove!();
+  expect(network.colors.buses).toBe(light.vertex);
+  preferences.set({ theme: 'dark', networkBackground: '#102030', outOfServiceColor: '#ff0000' });
+  expect(network.colors).toMatchObject({ networkBackground: '#102030', networkLandColor: dark.surface, flowColor: '#102030', outOfServiceColor: '#ff0000' });
 });
 
 it('offers of a run only what is monitored, or what the run shown recorded', async () => {

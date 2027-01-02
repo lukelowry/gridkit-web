@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { curveValue, linearCurve, outputExtent, reframe, rescaleOutputs, validateCurve, type Curve } from './curve.js';
 import { defaultMapping, pinned } from './defaults.js';
 import { checkMapping, expression, type Mapping, type Property, type Scaled } from './mapping.js';
-import { categoryNames, drawn, paletteLabel, palettes } from './palettes.js';
+import { categoryMap, categoryNames, drawn, nextCategory, paletteLabel, palettes, rampCss } from './palettes.js';
 
 const fixed: Curve = { domain: 'fixed', interpolation: 'pchip', anchors: [[0.9, 14], [0.97, 5], [1.03, 5], [1.1, 14]] };
 const look = { sequential: 'viridis', diverging: 'rdbu', dark: false } as const;
@@ -131,5 +131,15 @@ describe('palettes', () => {
     const map = { kind: 'categorical' as const, values: ['A', 'B'], colors: ['red', 'blue'] };
     expect(categoryNames(map)).toEqual(['A', 'B']);
     expect(categoryNames({ ...map, categories: ['North', 'South'] })).toEqual(['North', 'South']);
+  });
+  it('gives every category a color of its own, and one more the first color free', () => {
+    const map = categoryMap(Array.from({ length: 20 }, (_, i) => i)), { colors } = map;
+    expect(new Set([...colors, nextCategory(map)]).size).toBe(21);
+    expect(nextCategory({ ...map, colors: [String(colors[0]).toUpperCase(), colors[2]!] })).toBe(colors[1]);
+  });
+  it('previews a ramp as it blends, and categories side by side', () => {
+    expect(rampCss(['#000000', '#ffffff'])).toBe('linear-gradient(in oklab to right, #000000, #ffffff)');
+    expect(rampCss({ kind: 'sequential', colors: [[0, 'red'], [1, 'blue']] })).toBe('linear-gradient(in oklab to right, red 0%, blue 100%)');
+    expect(rampCss({ kind: 'categorical', colors: ['red', 'blue'] })).toBe('linear-gradient(in oklab to right, red 0% 50%, blue 50% 100%)');
   });
 });

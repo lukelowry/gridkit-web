@@ -64,7 +64,7 @@
   table { table-layout: fixed; inline-size: 100%; }
   .name { inline-size: clamp(7.5rem, 38cqi, 10rem); }
   .count { inline-size: calc(max(2.25rem, var(--count)) + var(--spacing-sm)); }
-  .time { inline-size: calc(max(3rem, var(--time)) + var(--spacing-sm)); }
+  .time { inline-size: calc(max(3.5rem, var(--time)) + var(--spacing-sm)); }
   .percent { inline-size: calc(2.25rem + var(--spacing-sm)); }
   thead tr { block-size: var(--control-height); }
   tr > :not(:first-child) { padding-inline-start: var(--spacing-sm); text-align: end; }
@@ -81,12 +81,15 @@
 
   .bar { display: block; min-inline-size: 1px; block-size: 6px; border-radius: var(--radius-sm); background: var(--color-primary-text); forced-color-adjust: none; }
   .within .bar { opacity: 0.45; }
-  /* A narrow dock has no room beside the numbers: a bar runs along the foot of its row instead, and a long name wraps. */
+  /* A narrow dock has no room beside the numbers: a bar runs along the foot of its row instead, and a long name wraps.
+     Where large text leaves less than its longest word, the table scrolls. */
   @container dock (max-width: 22rem) {
+    table { min-inline-size: calc(7.25rem + max(2.25rem, var(--count)) + max(3.5rem, var(--time)) + 3 * var(--spacing-sm)); }
     .name { inline-size: auto; }
     .bars { inline-size: 0; }
     tr { position: relative; }
     tr > :first-child { white-space: normal; }
+    .within > :first-child { padding-inline-start: var(--spacing-md); }
     tr > :nth-child(4) { padding: 0; }
     .bar { position: absolute; inset: auto auto 0 0; block-size: 3px; }
   }

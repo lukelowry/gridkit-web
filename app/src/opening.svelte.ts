@@ -1,21 +1,21 @@
 import type { OpenCase } from 'case';
-import type { LibraryCase, Reading } from 'library';
+import type { LibraryCase } from 'library';
 
 /** A case and the file it was read from. */
 export interface ReadCase { readonly file: File; readonly opened: OpenCase }
-/** A case on its way, and how much of it has arrived. */
+/** A case on its way. */
 interface CaseReading {
   readonly entry: LibraryCase;
   readonly life: AbortController;
   readonly case: Promise<ReadCase>;
-  received: number;
-  progress: Reading['progress'];
 }
 
 /** Reads one case at a time. One likely to be opened is read ahead, and opening it goes on from there. */
 export class Opening {
   /** Whether a case is being opened. */
   busy = $state(false);
+  /** How many bytes of the case being read have arrived, of how many. */
+  arrived = $state.raw<{ readonly received: number; readonly total: number } | null>(null);
   #reading: CaseReading | null = null;
 
   constructor(private readonly open: (file: File, signal: AbortSignal) => Promise<OpenCase>) {}
@@ -25,20 +25,18 @@ export class Opening {
   /** Drops a case read and not opened. */
   release() {
     const reading = this.#reading;
-    this.#reading = null;
+    this.#reading = this.arrived = null;
     reading?.life.abort();
     void reading?.case.then(({ opened }) => opened.close(), () => {});
   }
   /** `entry` once read. It is the caller's to close. */
-  async take(entry: LibraryCase, { signal, progress }: Reading): Promise<ReadCase> {
+  async take(entry: LibraryCase, signal?: AbortSignal): Promise<ReadCase> {
     signal?.throwIfAborted();
     const reading = this.#read(entry), { life } = reading;
-    reading.progress = progress;
-    progress?.(reading.received);
     signal?.addEventListener('abort', () => life.abort(), { once: true, signal: life.signal });
     const read = await reading.case;
     signal?.throwIfAborted();
-    this.#reading = null;
+    this.#reading = this.arrived = null;
     return read;
   }
 
@@ -46,16 +44,17 @@ export class Opening {
   #read(entry: LibraryCase) {
     if (this.#reading?.entry === entry) return this.#reading;
     this.release();
-    const life = new AbortController(), { signal } = life;
-    const progress = (bytes: number) => { reading.received = bytes; reading.progress?.(bytes); };
+    const life = new AbortController(), { signal } = life, { size: total } = entry;
+    const progress = (received: number) => { if (!signal.aborted) this.arrived = { received, total }; };
+    progress(0);
     const read = async () => {
       const file = await entry.open({ signal, progress });
       signal.throwIfAborted();
       return { file, opened: await this.open(file, signal) };
     };
-    const reading: CaseReading = { entry, life, case: read(), received: 0, progress: undefined };
+    const reading: CaseReading = { entry, life, case: read() };
     // One that fails is read again when next asked for.
-    reading.case.catch(() => { if (this.#reading === reading) this.#reading = null; });
+    reading.case.catch(() => { if (this.#reading === reading) this.#reading = this.arrived = null; });
     return this.#reading = reading;
   }
 }

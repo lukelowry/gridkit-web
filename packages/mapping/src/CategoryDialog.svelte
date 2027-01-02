@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { CustomColormap } from 'latkit';
-  import { colorHex } from 'ui';
   import Dialog from 'ui/Dialog.svelte';
   import IconButton from 'ui/IconButton.svelte';
-  import { categoryNames } from './palettes.js';
+  import Swatch from 'ui/Swatch.svelte';
+  import { categoryNames, nextCategory } from './palettes.js';
 
   let { label, map, numeric, onchange, onclose }: {
     label: string; map: CustomColormap; numeric: boolean; onchange: (map: CustomColormap) => void; onclose: () => void;
@@ -16,10 +16,11 @@
     onchange({ ...map, ...(map.values && { values: next }), ...(map.categories || label !== String(value) ? { categories: names } : {}), colors });
   }
   function append() {
-    if (!map.values) { change(values.length, values.length, String(values.length), '#0072b2'); return; }
+    const color = nextCategory(map);
+    if (!map.values) { change(values.length, values.length, String(values.length), color); return; }
     let n = values.length + 1;
     while (values.includes(numeric ? n : 'Category ' + n)) n++;
-    change(values.length, numeric ? n : 'Category ' + n, numeric ? String(n) : 'Category ' + n, '#0072b2');
+    change(values.length, numeric ? n : 'Category ' + n, numeric ? String(n) : 'Category ' + n, color);
   }
   function remove(index: number) {
     const others = (_: unknown, i: number) => i !== index;
@@ -42,8 +43,7 @@
           change(i, next, labels[i] === String(value) ? String(next) : labels[i]!, map.colors[i]!);
         }} />
       <input aria-label={'Category ' + (i+1) + ' label'} value={labels[i]} onchange={({ currentTarget }) => change(i, value, currentTarget.value, map.colors[i]!)} />
-      <input aria-label={'Category ' + (i+1) + ' color'} type="color" value={colorHex(String(map.colors[i])) ?? '#808080'}
-        oninput={({ currentTarget }) => change(i, value, labels[i]!, currentTarget.value)} />
+      <Swatch label={'Category ' + (i+1) + ' color'} color={String(map.colors[i])} onchange={color => change(i, value, labels[i]!, color)} />
       <IconButton icon="close" label={'Remove category ' + (i+1)} disabled={values.length === 1} onclick={() => remove(i)} />
     {/each}
   </div>

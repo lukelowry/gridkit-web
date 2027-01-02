@@ -304,7 +304,7 @@
   .c-error { padding: 0 var(--spacing-md) var(--spacing-sm); }
   label { display: flex; align-items: center; gap: var(--spacing-sm); font: var(--type-compact); }
   .c-field { width: 9rem; }
-  @media (pointer: coarse) {
+  @media (max-width: 767px), (any-pointer: coarse) {
     .point { width: 36px; height: 36px; }
     .point::before { width: 11px; height: 11px; }
   }

@@ -8,15 +8,16 @@
   import Menu from 'ui/Menu.svelte';
   import SearchField from 'ui/SearchField.svelte';
   import type { Workspace } from '../workspace.svelte.js';
-  import { grouped, inputName, matches, sizeOf, wordsOf } from './choices.js';
+  import { grouped, inputName, matches, wordsOf } from './choices.js';
   import LibraryList from './LibraryList.svelte';
+  import { RowOpener } from './opener.svelte.js';
+  import OpeningStatus from './OpeningStatus.svelte';
 
   let { workspace, openFiles, onclose }: { workspace: Workspace; openFiles: Command; onclose: () => void } = $props();
   const { library, opening: reader } = untrack(() => workspace), notices = getNotices(), label = 'Library';
   const id = $props.id();
-  // Closed while a case downloads, the library opens nothing later.
-  const request = new AbortController();
-  onDestroy(() => { request.abort(); reader.release(); });
+  const opener = new RowOpener<LibraryCase>();
+  onDestroy(() => reader.release());
   const cases = $derived(workspace.cases);
   const catalog = $derived(cases?.catalog);
   let query = $state(''), selected = $state('');
@@ -47,8 +48,7 @@
   let search: SearchField;
   let list = $state<LibraryList>();
   let optionsPage: HTMLDivElement;
-  /** The row opening, and how much of its case has arrived. */
-  let opening = $state.raw<LibraryCase | null>(null), received = $state(0), total = $state(0);
+  const opening = $derived(opener.row);
 
   notices.watch(() => library.status === 'unreachable' ? library.error : cases?.error ?? '', () => ({ action: { label: 'Try again', run: retry } }));
   $effect(() => {
@@ -74,24 +74,9 @@
   }
   async function openEntry(entry: LibraryCase, state?: LibraryFile) {
     if (opening || !library.value) return;
-    const trigger = document.activeElement;
-    opening = entry; received = 0; total = entry.size;
-    try {
-      await workspace.openCase({ entry, state }, {
-        signal: request.signal, progress: bytes => { received = bytes; },
-      });
-    } finally {
-      opening = null;
-      await tick();
-      if (trigger instanceof HTMLElement && trigger.isConnected &&
-        (document.activeElement === document.body || document.activeElement instanceof HTMLDialogElement)) trigger.focus({ preventScroll: true });
-    }
+    await opener.open(entry, signal => workspace.openCase({ entry, state }, signal));
   }
 </script>
-
-{#snippet progress()}
-  <span class="library__progress" role="status">Opening… {sizeOf(received)} of {sizeOf(total)}</span>
-{/snippet}
 
 {#snippet stateRow(item: LibraryCase, state: LibraryFile)}
   <button type="button" class="c-action library__entry" disabled={!!opening}
@@ -135,7 +120,7 @@
           {#key current.label}
             {#key query}<LibraryList bind:this={list} {groups} {opening} onchoose={browseCase} />{/key}
           {/key}
-          {#if opening && !detail}{@render progress()}{/if}
+          {#if opening && !detail}<OpeningStatus opening={reader} />{/if}
         {/if}
       </div>
       <div class="library__page" inert={!detail} aria-hidden={!detail}>
@@ -145,7 +130,7 @@
               <h3 class="c-choice-label" id={id + '-states'}>State</h3>
               {#each entry.inputs.state as file (file)}{@render stateRow(entry, file)}{/each}
             </section>
-            {#if opening}{@render progress()}{/if}
+            {#if opening}<OpeningStatus opening={reader} />{/if}
           {/if}
         </div>
       </div>
@@ -163,6 +148,5 @@
   .library__filters { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); }
   .library__filters > :global(.popover-anchor) { flex: 2 1 8rem; }
   .library__filters > :global(.search-field) { flex: 3 1 11rem; }
-  .library__progress { margin-inline-start: var(--spacing-lg); color: var(--color-text-3); font: var(--type-caption); font-variant-numeric: tabular-nums; }
   .c-empty { margin: var(--spacing-sm); }
 </style>

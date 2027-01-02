@@ -60,6 +60,9 @@ type NetworkFields = typeof networkFields;
 export type NetworkSettings = Values<NetworkFields>;
 /** What a page's preferences hold for the network: its own fields, and those of every view latkit draws. */
 export type NetworkPreferences = Preferences<NetworkFields & typeof rendererFields>;
+type Colored<Fields> = { [K in keyof Fields]: Fields[K] extends { readonly kind: 'color' } ? K : never }[keyof Fields];
+/** The settings that are each one color. */
+export type ColorSetting = Colored<NetworkFields & typeof rendererFields>;
 
 /** Whether a case is drawn on the earth, where it is `geographic`. */
 export const onEarth = ({ coordinates }: Pick<NetworkSettings, 'coordinates'>, geographic: boolean) => geographic && coordinates !== 'plane';

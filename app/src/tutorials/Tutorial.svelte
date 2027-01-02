@@ -294,9 +294,9 @@
   .disc { fill: var(--color-primary); }
   .pulse { fill: none; stroke: var(--color-primary); stroke-width: 1.5; opacity: 0; }
   .tick { fill: none; stroke: var(--color-on-primary); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  :global(:root[data-motion="full"]) .disc { transform-origin: 12px 12px; animation: fill 360ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-  :global(:root[data-motion="full"]) .tick { stroke-dasharray: 1; animation: draw 300ms 220ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-  :global(:root[data-motion="full"]) .pulse { transform-origin: 12px 12px; animation: pulse 700ms 180ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+  :global(:root[data-motion="full"]) .disc { transform-origin: 12px 12px; animation: fill 360ms var(--ease-out) both; }
+  :global(:root[data-motion="full"]) .tick { stroke-dasharray: 1; animation: draw 300ms 220ms var(--ease-out) both; }
+  :global(:root[data-motion="full"]) .pulse { transform-origin: 12px 12px; animation: pulse 700ms 180ms var(--ease-out) both; }
   @keyframes fill { from { transform: scale(0.5); opacity: 0; } }
   @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
   @keyframes pulse { from { transform: scale(1); opacity: 0.5; } to { transform: scale(1.7); opacity: 0; } }

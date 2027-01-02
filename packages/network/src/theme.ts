@@ -2,7 +2,7 @@ import type { Spread } from 'case';
 import type { Units } from 'latkit';
 import type { Look } from 'mapping';
 import type { Appearance } from 'preferences';
-import { focusOf, isDark, mergeTheme, rgbOf, type RendererSettings, type ThemeOptions } from 'renderer';
+import { focusOf, isDark, legible, mergeTheme, rgbOf, type RendererSettings, type ThemeOptions } from 'renderer';
 import type { NetworkSettings } from './fields.js';
 import type { NetworkSite } from './site.js';
 
@@ -41,6 +41,18 @@ export function networkLook(v: NetworkSettings & RendererSettings, appearance: P
     sequential: v.sequentialPalette, diverging: v.divergingPalette, ocean: v.networkOceanColor || colors.water, line: colors.line,
   };
 }
+
+/**
+ * Makes a color read on all that the case is drawn over: the view's background and the earth, whose ocean shows where a map fills its
+ * land.
+ */
+export function readableOn({ background, theme, ocean, contrast }: NetworkLook, filled: boolean) {
+  const grounds = [background, theme.earth?.ground, filled ? ocean : undefined].filter(color => color !== undefined);
+  return (color: string) => legible([color], grounds, contrast)[0]!;
+}
+/** What a branch out of service draws in: its setting, or else the color of the map's lines, muted. */
+export const outOfService = ({ outOfServiceColor }: NetworkSettings, look: NetworkLook, filled: boolean) =>
+  outOfServiceColor || `rgba(${(rgbOf(readableOn(look, filled)(look.line)) ?? [128, 128, 128]).join(',')},0.7)`;
 
 /** A size in the drawing's units, held between two in pixels. */
 interface Fitted extends Units { readonly units: number; readonly atLeast: number; readonly atMost: number }

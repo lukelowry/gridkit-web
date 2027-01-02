@@ -20,7 +20,3 @@
     {/each}
   </fieldset>
 {/each}
-
-<style>
-  .c-ramp { flex: none; width: 56px; }
-</style>

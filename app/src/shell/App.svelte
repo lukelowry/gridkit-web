@@ -119,7 +119,7 @@
   {#if dialog.kind === 'preferences'}
     <Lazy load={() => import('../settings/PreferencesDialog.svelte')} dialog={{ label: 'Settings', onclose }}>
       {#snippet children({ default: PreferencesDialog })}
-        <PreferencesDialog {preferences} site={workspace.site} versions={workspace.solver.value?.versions ?? {}} geographic={opened.document.geographic} {onclose} />
+        <PreferencesDialog {preferences} site={workspace.site} colors={network.colors} versions={workspace.solver.value?.versions ?? {}} geographic={opened.document.geographic} {onclose} />
       {/snippet}
     </Lazy>
   {:else if dialog.kind === 'case'}

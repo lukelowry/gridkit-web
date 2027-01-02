@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { observeViewport, viewportBounds } from './viewport.js';
   import Icon from './Icon.svelte';
+  import IconButton from './IconButton.svelte';
   import { getNotices } from './notices.svelte.js';
   const notices = getNotices();
   const id = $props.id();
@@ -56,7 +57,7 @@
           </div>
         {/if}
       </div>
-      <button type="button" class="c-icon-btn" aria-label="Dismiss" title="Dismiss" onclick={event => closeMessage(event, toast.id)}><Icon name="close" /></button>
+      <IconButton label="Dismiss" icon="close" onclick={event => closeMessage(event, toast.id)} />
     </div>
   {/each}
 </section>
@@ -79,7 +80,6 @@
     border-radius: var(--radius-md); background: transparent; color: inherit; font: var(--type-label); text-decoration: none;
     white-space: normal; overflow-wrap: anywhere; }
   .toast__action:hover { background: color-mix(in oklch, var(--toast-color) 10%, transparent); }
-  .toast .c-icon-btn { flex: none; }
-  :global(:root[data-motion="full"]) .toast { animation: toast-in 180ms cubic-bezier(0.16, 1, 0.3, 1); }
+  :global(:root[data-motion="full"]) .toast { animation: toast-in 180ms var(--ease-out); }
   @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }
 </style>

@@ -107,7 +107,7 @@
   .resize-input { position: absolute; z-index: 5; inset-inline: 3px; top: 50%; transform: translateY(-50%); width: calc(100% - 6px); min-width: 0; max-width: 9ch; padding-inline: var(--spacing-xs); font-variant-numeric: tabular-nums; }
   .left + .resize-input { inset-inline: var(--spacing-xl) auto; }
   .top + .resize-input { inset: var(--spacing-xl) auto auto 50%; transform: translateX(-50%); }
-  @media (any-pointer: coarse) { .inline { width: 24px; } }
+  @media (max-width: 767px), (any-pointer: coarse) { .inline { width: 24px; } }
   .resize-handle span { position: absolute; display: grid; place-items: center; width: 44px; height: 44px; }
   .horizontal span { left: calc(50% - 22px); top: -16px; }
   .vertical span { top: calc(50% - 22px); left: -16px; }

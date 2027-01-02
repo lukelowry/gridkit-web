@@ -192,12 +192,16 @@ test('chooses the partition file once and maps its buses without changing the st
   await expect(table.getByRole('rowheader')).toHaveText(['East', 'West']);
   await expect(table.getByRole('cell')).toHaveText(['1', '1', '0', '1']);
   await expect(table.locator('caption')).toHaveText('2 buses, 1 shared bus');
-  await info.getByRole('button', { name: 'Close', exact: true }).click();
+  await info.getByRole('button', { name: 'Close case information', exact: true }).click();
   const panel = await editMapping(page, 'Bus', 'Color');
   await panel.getByRole('button', { name: /^Categories: East, / }).click();
   const categories = panel.getByRole('dialog', { name: 'Bus color categories' });
   await expect(categories.getByLabel('Category 1 label')).toHaveValue('East');
   await expect(categories.getByLabel('Category 3 label')).toHaveValue('External');
+  await categories.getByRole('button', { name: 'Add category' }).click();
+  const colors = await categories.getByLabel(/^Category \d color$/).evaluateAll(all => all.map(input => (input as HTMLInputElement).value));
+  expect(new Set(colors).size).toBe(4);
+  await categories.getByRole('button', { name: 'Remove category 4' }).click();
   await closeDialog(categories);
   await closeMappings(page);
   const visible = await mappingMenu(page, 'Bus', 'Visibility');
@@ -406,6 +410,7 @@ test('closing the library while a case downloads opens nothing later', async ({ 
   const download = page.waitForRequest('https://library.gridkit.us/cases/example/example.case.msgpack');
   await dialog.getByRole('button', { name: /^example/ }).click();
   await download;
+  await expect(dialog.getByRole('status').filter({ hasText: 'Opening…' })).toHaveText('Opening… 0 B of 1.4 KB');
   await dialog.getByRole('button', { name: 'Close library' }).click();
   release();
   await expect(page.getByRole('region', { name: 'Welcome', exact: true })).toBeVisible();

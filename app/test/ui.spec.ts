@@ -23,7 +23,7 @@ async function showCaseInfo(page: Page) {
 async function selectClass(page: Page, key: string) {
   await page.getByRole('button', { name: /^Filter by class: / }).click();
   const name = key ? JSON.parse(key)[1] as string : 'All classes';
-  await page.getByRole('dialog', { name: 'Filter by class', exact: true }).getByRole('button', { name, exact: true }).click();
+  await page.getByRole('dialog', { name: 'Filter by class', exact: true }).getByRole('button', { name: new RegExp(`^${name} [\\d,]+$`) }).click();
 }
 
 async function navigate(page: Page, section: string) {
@@ -67,9 +67,12 @@ test('case details and keyboard commands preserve the downloaded case', async ({
   await openCase(page);
   await showCaseInfo(page);
   const info = page.getByRole('dialog', { name: 'Case information', exact: true });
+  await expect(info.getByRole('button', { name: 'Close case information', exact: true })).toBeFocused();
+  await expect(info.getByLabel('Description')).toHaveValue(fixture.header.case_description);
+  await expect(info.getByRole('heading', { name: 'Comments' })).toHaveCount(0);
   for (const input of await info.locator('input, textarea').all()) await expect(input).toHaveAttribute('readonly', '');
   await expect(info.getByRole('button', { name: 'Apply', exact: true })).toHaveCount(0);
-  await info.getByRole('button', { name: 'Close', exact: true }).click();
+  await info.getByRole('button', { name: 'Close case information', exact: true }).click();
   const grid = page.getByRole('grid', { name: 'Bus', exact: true });
   await grid.getByRole('gridcell', { name: 'North', exact: true }).click();
   for (const key of ['Delete', 'Backspace', 'Control+z', 'Control+Shift+z']) await grid.press(key);
@@ -94,7 +97,7 @@ test('table defaults to Bus with its controls above it and read-only element pro
   await expect(bus.getByLabel('Element name')).toHaveValue('North');
   for (const input of await bus.locator('input, textarea').all()) await expect(input).toHaveAttribute('readonly', '');
   await expect(bus.getByRole('button', { name: /Apply|Delete/ })).toHaveCount(0);
-  await bus.getByRole('button', { name: 'Close', exact: true }).click();
+  await bus.getByRole('button', { name: 'Close element', exact: true }).click();
   await search.fill('');
   await selectClass(page, JSON.stringify(['devices', 'Branch']));
   await page.getByRole('gridcell', { name: 'line-1', exact: true }).dblclick();
@@ -102,7 +105,7 @@ test('table defaults to Bus with its controls above it and read-only element pro
   await expect(branch.getByLabel('From bus')).toHaveAttribute('readonly', '');
   await expect(branch.getByLabel('To bus')).toHaveAttribute('readonly', '');
   await expect(branch.getByRole('combobox')).toHaveCount(0);
-  await branch.getByRole('button', { name: 'Close', exact: true }).click();
+  await branch.getByRole('button', { name: 'Close element', exact: true }).click();
   await selectClass(page, '');
   await search.fill('future-1');
   await page.getByRole('gridcell', { name: 'future-1', exact: true }).dblclick();
@@ -737,7 +740,7 @@ test('a phone-width layout keeps every control in view without sideways scrollin
   await navigate(page, 'Parameters');
   await page.getByRole('gridcell', { name: 'North', exact: true }).dblclick();
   await expect(page.getByRole('dialog', { name: 'Bus 1' })).toBeVisible();
-  await expect(page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true })).toBeInViewport();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Close element', exact: true })).toBeInViewport();
 });
 
 test('text twice its size keeps the labels of Config whole and its controls in the dock', async ({ page }) => {
@@ -749,7 +752,7 @@ test('text twice its size keeps the labels of Config whole and its controls in t
   const edge = (await config.boundingBox())!, run = (await config.getByRole('button', { name: 'Run simulation', exact: true }).boundingBox())!;
   expect(run.x + run.width).toBeLessThanOrEqual(edge.x + edge.width);
   // Two lines at most: none is broken within a word.
-  expect(await config.locator('.property-row label').evaluateAll(labels => labels.every(label => label.clientHeight <= 2.5 * parseFloat(getComputedStyle(label).lineHeight)))).toBe(true);
+  expect(await config.locator('.property-label').evaluateAll(labels => labels.every(label => label.clientHeight <= 2.5 * parseFloat(getComputedStyle(label).lineHeight)))).toBe(true);
 });
 
 test('keeps the case controls and partition details usable on narrow and short screens', async ({ page }) => {
@@ -1303,6 +1306,8 @@ test('applies branch symbols and drawing coordinates', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Add marker', exact: true })).toBeFocused();
   await expect(page.getByLabel('Marker 2 shape')).toHaveCount(0);
   await page.getByLabel('Marker 1 Size units').selectOption('units');
+  const size = page.getByLabel('Marker 1 Size', { exact: true });
+  await expect(size).toHaveValue('1');
   // What cannot be drawn says why where it was typed, and is not kept.
   const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('gridkit.preferences')!));
   const position = page.getByLabel('Marker 1 Position');
@@ -1312,6 +1317,32 @@ test('applies branch symbols and drawing coordinates', async ({ page }) => {
   await position.press('Tab');
   await expect(position).toHaveAttribute('aria-invalid', 'true');
   await expect(position).toHaveAccessibleDescription('Use a fraction from 0 to 1.');
+  await size.fill('-1');
+  await size.press('Tab');
+  await expect(size).toHaveAttribute('aria-invalid', 'true');
+  await expect(size).toHaveAccessibleDescription(/0/);
+  // A row's name leads to its field.
+  await page.getByText('Position', { exact: true }).click();
+  await expect(position).toBeFocused();
+  // A color shows what draws while it is empty, takes any CSS color, and keeps its opacity as another is picked.
+  const land = page.getByRole('textbox', { name: 'Network Colors Land', exact: true }), swatch = page.getByLabel('Network Colors Land picker');
+  const given = await swatch.inputValue();
+  expect(given).not.toBe('#808080');
+  await land.fill('rgb(255 0 0 / 50%)');
+  await land.press('Tab');
+  await expect(land).toHaveValue('#ff000080');
+  await swatch.fill('#00ff00');
+  await expect(land).toHaveValue('#00ff0080');
+  // What is half typed is no fault, and one corrected is none any longer.
+  await land.fill('nowhere');
+  await expect(land).not.toHaveAttribute('aria-invalid');
+  await land.press('Tab');
+  await expect(land).toHaveAccessibleDescription('Enter a CSS color.');
+  expect((await kept()).networkLandColor).toBe('#00ff0080');
+  await land.fill('');
+  await expect(land).not.toHaveAttribute('aria-invalid');
+  await land.press('Tab');
+  await expect(swatch).toHaveValue(given);
   const path = page.getByLabel('Bus symbol SVG paths, one per line'), drawn = await path.inputValue();
   await path.fill('M nowhere');
   await path.press('Tab');
@@ -1399,4 +1430,41 @@ test('a mapping\'s fields share their edges at every width, and its curve fits t
   await palette.click();
   await expect(choices.getByRole('radio', { name: 'Viridis', exact: true })).toBeChecked();
   await page.keyboard.press('Escape');
+});
+
+test('a setting that is on or off changes anywhere along its row, except at its reset', async ({ page }) => {
+  await page.goto('./');
+  await openCase(page);
+  await caseCommand(page, 'Settings');
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true }), name = 'Interaction Navigation Keyboard navigation';
+  await showSection(dialog, 'Interaction');
+  const row = dialog.getByRole('group', { name, exact: true }), box = row.getByRole('checkbox');
+  await expect(box).toBeChecked();
+  const { width, height } = (await row.boundingBox())!;
+  await row.click({ position: { x: width - 4, y: height / 2 } });
+  await expect(box).not.toBeChecked();
+  await expect(box).toBeFocused();
+  await row.getByRole('button', { name: 'Reset ' + name, exact: true }).click();
+  await expect(box).toBeChecked();
+});
+
+test('palettes are listed in rows like the field that opens them, with their ramps in line', async ({ page }) => {
+  await page.goto('./');
+  await openCase(page);
+  const editor = await editMapping(page, 'Bus', 'Color');
+  const palette = editor.getByRole('button', { name: /^Colormap:/ }), choices = editor.getByRole('dialog', { name: 'Colormap' });
+  const row = (element: HTMLElement) => ({ height: element.offsetHeight, font: getComputedStyle(element).fontSize });
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 840 });
+    const field = await palette.evaluate(row);
+    await palette.click();
+    await expect(choices.getByRole('radio', { name: 'Viridis', exact: true })).toBeVisible();
+    for (const choice of await choices.locator('label').all()) expect(await choice.evaluate(row)).toEqual(field);
+    const ramps = await choices.locator('.c-ramp').evaluateAll(ramps => ramps.map(ramp => {
+      const { left, right } = ramp.getBoundingClientRect();
+      return left + ' to ' + right;
+    }));
+    expect(new Set(ramps).size).toBe(1);
+    await page.keyboard.press('Escape');
+  }
 });

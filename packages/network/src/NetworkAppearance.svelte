@@ -3,15 +3,17 @@
   import type { Snippet } from 'svelte';
   import { getNotices } from 'ui';
   import IconButton from 'ui/IconButton.svelte';
+  import PropertyRow from 'ui/PropertyRow.svelte';
   import BranchOptions from './BranchOptions.svelte';
   import BusOptions from './BusOptions.svelte';
   import type { NetworkPreferences, NetworkSettings } from './fields.js';
   import type { Mark } from './marks.js';
+  import type { NetworkColors } from './network.svelte.js';
   import { restyled } from './styles.js';
   import { applyTheme, networkThemes, themeOf, type NetworkThemeName } from './themes.js';
 
-  let { preferences, children }: {
-    preferences: NetworkPreferences;
+  let { preferences, colors, children }: {
+    preferences: NetworkPreferences; colors: NetworkColors;
     /** The settings listed between the coordinates and the marks. */
     children: Snippet;
   } = $props();
@@ -39,31 +41,31 @@
 {/snippet}
 
 <!-- A theme writes the settings and styles below. Once any is changed, none is chosen. -->
-<label class="property-row">Theme
+<PropertyRow label="Theme">
   <select aria-label="Network theme" value={themeOf(preferences) ?? ''} onchange={event => applyTheme(preferences, event.currentTarget.value as NetworkThemeName)}>
     <option value="" disabled>Custom</option>{#each Object.keys(networkThemes) as name (name)}<option value={name}>{name}</option>{/each}
   </select>
-</label>
-<label class="property-row">Coordinates
+</PropertyRow>
+<PropertyRow label="Coordinates">
   <select aria-label="Coordinates" value={value.coordinates}
     onchange={event => preferences.set({ coordinates: event.currentTarget.value as NetworkSettings['coordinates'] })}>
     <option value="automatic">Automatic</option><option value="plane">Network layout</option><option value="earth">Geographic</option>
   </select>
-</label>
+</PropertyRow>
 {#if value.coordinates === 'plane'}
-  <label class="property-row">Drawing Y axis
+  <PropertyRow label="Drawing Y axis">
     <select aria-label="Drawing Y axis" value={value.planeY} onchange={event => preferences.set({ planeY: event.currentTarget.value as NetworkSettings['planeY'] })}>
       <option value="up">Up</option><option value="down">Down</option>
     </select>
-  </label>
+  </PropertyRow>
 {/if}
 {@render children()}
 <!-- Buses first, as in Mappings. -->
 {#snippet buses()}
-  <BusOptions style={value.styles.buses ?? {}} onchange={change => preferences.set({ styles: restyled(value.styles, 'buses', change) })} />
+  <BusOptions style={value.styles.buses ?? {}} color={colors.buses} onchange={change => preferences.set({ styles: restyled(value.styles, 'buses', change) })} />
 {/snippet}
 {#snippet branches()}
-  <BranchOptions style={value.styles.branches ?? {}} onchange={change => preferences.set({ styles: restyled(value.styles, 'branches', change) })} />
+  <BranchOptions style={value.styles.branches ?? {}} color={colors.branches} onchange={change => preferences.set({ styles: restyled(value.styles, 'branches', change) })} />
 {/snippet}
 {@render marked('buses', 'Buses', buses)}
 {@render marked('branches', 'Branches', branches)}

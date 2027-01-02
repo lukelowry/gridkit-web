@@ -203,7 +203,7 @@
   /* It widens from the page's edge. */
   :global(:root[data-motion="full"]) .sidebar {
     clip-path: inset(0 100% 0 0);
-    transition: clip-path 180ms cubic-bezier(0.16, 1, 0.3, 1), display 180ms allow-discrete, overlay 180ms allow-discrete;
+    transition: clip-path 180ms var(--ease-out), display 180ms allow-discrete, overlay 180ms allow-discrete;
   }
   :global(:root[data-motion="full"]) .sidebar:popover-open {
     clip-path: inset(0 -16px 0 0);

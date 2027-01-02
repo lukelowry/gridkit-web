@@ -1,6 +1,6 @@
 <script lang="ts">
   import { durationOf, eventTypes, type StudyEvent } from 'formats';
-  import Icon from 'ui/Icon.svelte';
+  import IconButton from 'ui/IconButton.svelte';
   import type { StudyEditor } from './editor.svelte.js';
   import EntryPicker from './EntryPicker.svelte';
   import { describing, eventKey, fieldId, issueId } from './fields.js';
@@ -13,6 +13,10 @@
   const at = $derived({ index, fields: event.fields });
   const target = $derived(eventKey(index, 'target')), action = $derived(eventKey(index, 'action'));
 </script>
+
+{#snippet remove()}
+  <IconButton class="remove" icon="close" label={`Remove event ${index + 1}`} title="Remove event" onclick={onremove} />
+{/snippet}
 
 {#if type}
   {@const { on, fields = [], issue } = type}
@@ -29,7 +33,7 @@
         onselect={id => study.setTarget(index, id)} />
       <span class="sr-only" id={issueId(target)}>{study.issueAt(target)}</span>
     </div>
-    <button type="button" class="c-icon-btn remove" aria-label={`Remove event ${index + 1}`} title="Remove event" onclick={onremove}><Icon name="close" /></button>
+    {@render remove()}
     {#each fields as { key, label, unit } (key)}
       <div class="c-field" title={`${label} (${unit})`}>
         <label for={fieldId(eventKey(index, key))}>{key}</label>
@@ -42,7 +46,7 @@
 {:else}
   <div class="property-row" style:--property-columns="minmax(0, 1fr) auto">
     <span>{name}{event.type ? ` (${event.type})` : ''}</span>
-    <button type="button" class="c-icon-btn remove" aria-label={`Remove event ${index + 1}`} title="Remove event" onclick={onremove}><Icon name="close" /></button>
+    {@render remove()}
   </div>
 {/if}
 
@@ -50,13 +54,13 @@
   /* One line under the heads of the list, and one for what else it takes, under its action and its element. */
   fieldset { position: relative; grid-template-columns: var(--event-columns); gap: var(--spacing-xs) var(--spacing-compact); }
   .target { min-width: 0; }
-  fieldset > .remove { grid-area: 1 / 4; }
-  .remove { align-self: center; color: var(--color-text-3); }
-  .remove + .c-field { grid-column-start: 2; }
+  fieldset > :global(.remove) { grid-area: 1 / 4; }
+  :is(fieldset, .property-row) > :global(.remove) { align-self: center; color: var(--color-text-3); }
+  :global(.remove) + .c-field { grid-column-start: 2; }
   .c-field > label { color: var(--color-text-3); }
   @container settings (max-width: 20rem) {
-    fieldset > .remove { grid-area: 1 / 3; }
+    fieldset > :global(.remove) { grid-area: 1 / 3; }
     .target { grid-area: 2 / 1 / auto / 3; }
-    .remove + .c-field { grid-column-start: 1; }
+    :global(.remove) + .c-field { grid-column-start: 1; }
   }
 </style>

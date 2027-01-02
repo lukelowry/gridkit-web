@@ -1,5 +1,5 @@
 import type { OpenCase } from 'case';
-import type { Library, LibraryCase, LibraryFile, Reading } from 'library';
+import type { Library, LibraryCase, LibraryFile } from 'library';
 import { Appearance, createPreferences } from 'preferences';
 import type { Solver } from 'solver';
 import { errorMessage, Notices } from 'ui';
@@ -146,9 +146,9 @@ export class Workspace {
     this.library.dispose();
   }
 
-  /** Opens a case where none is open or on its way. `choose` may still have to find which. */
-  async openCase(choose: CaseSource | (() => Promise<CaseSource>), reading: Reading = {}): Promise<boolean> {
-    const { notices, opening } = this, { signal } = reading;
+  /** Opens a case where none is open or on its way, unless `signal` ends it first. `choose` may still have to find which. */
+  async openCase(choose: CaseSource | (() => Promise<CaseSource>), signal?: AbortSignal): Promise<boolean> {
+    const { notices, opening } = this;
     if (this.#disposed || opening.busy || this.session) return false;
     opening.busy = true;
     notices.clear('open');
@@ -158,7 +158,7 @@ export class Workspace {
       const source = typeof choose === 'function' ? await choose() : choose;
       if (ended()) return false;
       const { CaseSession, chosenCase } = await this.prepare();
-      const chosen = await chosenCase(source, this.find), read = await opening.take(chosen.entry, reading);
+      const chosen = await chosenCase(source, this.find), read = await opening.take(chosen.entry, signal);
       if (ended()) { read.opened.close(); return false; }
       this.#show(new CaseSession(chosen, read, this));
       void notices.announce('Case opened.');

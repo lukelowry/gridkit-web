@@ -1,5 +1,6 @@
 <script lang="ts">
   import { solverFields } from 'formats';
+  import PropertyRow from 'ui/PropertyRow.svelte';
   import type { StudyEditor } from './editor.svelte.js';
   import { fieldId } from './fields.js';
   import NumberField from './NumberField.svelte';
@@ -10,10 +11,7 @@
 
 {#each solverFields.filter(field => field.group === group) as { key, label, unit, step, min, max } (key)}
   {@const id = fieldId(key)}
-  <div class="property-row">
-    <label for={id}>{label}{#if unit}<span class="field-unit" id={id + '-unit'}>{unit}</span>{/if}</label>
-    <div class="property-control">
-      <NumberField {study} field={key} {label} {step} {min} {max} describedby={unit ? id + '-unit' : undefined} />
-    </div>
-  </div>
+  <PropertyRow {label} {unit} {id}>
+    <NumberField {study} field={key} {label} {step} {min} {max} describedby={unit ? id + '-unit' : undefined} />
+  </PropertyRow>
 {/each}

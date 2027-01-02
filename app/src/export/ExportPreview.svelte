@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Rect } from 'latkit';
   import Icon from 'ui/Icon.svelte';
+  import IconButton from 'ui/IconButton.svelte';
   import ResizeHandle from 'ui/ResizeHandle.svelte';
   import { composition, type Drawing, type ExportRequest, type NetworkCamera, type Placement } from './export.js';
 
@@ -97,10 +98,10 @@
   {#if enlarge}<h3>Preview</h3>{/if}
   {#if time !== undefined}<span>{time.toFixed(2)} s</span>{/if}
   <div class="tools">
-    <button type="button" class="c-icon-btn" aria-label="Zoom out" title="Zoom out" {disabled} onclick={() => zoom(-.25)}><Icon name="remove" /></button>
-    <button type="button" class="c-icon-btn" aria-label="Zoom in" title="Zoom in" {disabled} onclick={() => zoom(.25)}><Icon name="add" /></button>
-    <button type="button" class="c-icon-btn" aria-label="Reset composition" title="Reset composition"
-      disabled={disabled || (!drawing.placement && drawing.share === undefined)} onclick={() => { onplace(); onresize(); }}><Icon name="undo" /></button>
+    <IconButton label="Zoom out" icon="remove" {disabled} onclick={() => zoom(-.25)} />
+    <IconButton label="Zoom in" icon="add" {disabled} onclick={() => zoom(.25)} />
+    <IconButton label="Reset composition" icon="undo"
+      disabled={disabled || (!drawing.placement && drawing.share === undefined)} onclick={() => { onplace(); onresize(); }} />
     {#if enlarge}
       <button type="button" class="enlarge" aria-label="Enlarge preview" aria-haspopup="dialog" {disabled} onclick={enlarge}><Icon name="fit" />Enlarge</button>
     {/if}

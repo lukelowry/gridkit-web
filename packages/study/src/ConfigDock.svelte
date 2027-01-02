@@ -3,7 +3,7 @@
   import type { ComponentProps, Snippet } from 'svelte';
   import { getNotices, mark } from 'ui';
   import DockPanel from 'ui/DockPanel.svelte';
-  import Icon from 'ui/Icon.svelte';
+  import IconButton from 'ui/IconButton.svelte';
   import type { StudyEditor } from './editor.svelte.js';
   import EventRow from './EventRow.svelte';
   import { addEventMark, eventKey, fieldAt, fieldId, focusField } from './fields.js';
@@ -18,7 +18,7 @@
     /** Whether its tab is the one shown: only then is it said what is wrong with the settings. */
     active: boolean;
   } & Pick<ComponentProps<typeof DockPanel>, 'side' | 'movable' | 'onmove' | 'onclose'> = $props();
-  const additions = Object.entries(eventTypes).filter(([, type]) => type.add);
+  const additions = Object.entries(eventTypes).flatMap(([type, { add: label, icon }]) => label ? [{ type, label, icon }] : []);
   const megabytes = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 3 });
 
   getNotices().watch(() => active ? study.issues.map(issueLabel).join('\n') : '', () => {
@@ -42,12 +42,11 @@
     <div>
       <div class="settings" role="group" aria-label="Events">
         <div class="property-heading"><h3>Events</h3><div class="actions">
-          {#each additions as [type, { add: label, icon }], i (type)}
-            <button id={i ? undefined : fieldId('events')} type="button" class="c-icon-btn" aria-label={label} title={label}
-              disabled={!study.canAdd(type)} onclick={() => add(type)} {@attach mark(addEventMark(type))}><Icon name={icon} /></button>
+          {#each additions as { type, label, icon }, i (type)}
+            <IconButton id={i ? undefined : fieldId('events')} {label} {icon} disabled={!study.canAdd(type)} onclick={() => add(type)} {@attach mark(addEventMark(type))} />
           {/each}
-          <button type="button" class="c-icon-btn" aria-label="Order events by time" title="Order events by time"
-            disabled={!study.events.length || !study.events.every(event => event.editable)} onclick={() => study.sortEvents()}><Icon name="sort" /></button>
+          <IconButton label="Order events by time" icon="sort"
+            disabled={!study.events.length || !study.events.every(event => event.editable)} onclick={() => study.sortEvents()} />
         </div></div>
         {#if study.eventsIssue}<p class="c-error" role="alert">{study.eventsIssue}</p>
         {:else if !study.events.length}<p class="c-empty">No scheduled events</p>{/if}

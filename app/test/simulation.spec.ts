@@ -94,6 +94,14 @@ test('Export draws the network, with the plot of a run beside it, and leaves the
         await expect(dialog.getByRole('button', { name: 'Render MP4' })).toBeDisabled();
         await dialog.getByRole('button', { name: 'Whole simulation' }).click();
         await expect(dialog.getByRole('button', { name: 'Render MP4' })).toBeEnabled();
+        // In a window too short for the clip under its picture, the picture stays as tall as a still's.
+        const window = page.viewportSize()!, height = () => dialog.locator('.picture-area').evaluate(area => area.clientHeight);
+        await page.setViewportSize({ width: 844, height: 390 });
+        await expect(dialog.getByRole('slider', { name: 'Preview time' })).toBeInViewport({ ratio: 1 });
+        const moving = await height();
+        await dialog.getByRole('tab', { name: 'Image' }).click();
+        expect(moving).toBe(await height());
+        await page.setViewportSize(window);
       } else await expect(dialog.getByRole('tabpanel')).toContainText('This browser cannot encode video.');
     }
     await page.keyboard.press('Escape');
@@ -286,6 +294,16 @@ test('a summary lists what each interval between events took, and has no time to
   const shown = results.getByRole('region', { name: 'Summary', exact: true });
   await expect.poll(() => shown.evaluate(region => region.scrollWidth - region.clientWidth)).toBe(0);
   expect(await results.getByRole('row', { name: /^Integration/ }).evaluate(row => Math.round(row.querySelector('.bar')!.getBoundingClientRect().width / row.clientWidth * 100))).toBe(80);
+  // Text twice the size scrolls rather than breaks a word.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const enlarge = (size: string) => page.evaluate(size => { document.documentElement.style.fontSize = size; }, size);
+  await enlarge('200%');
+  await expect.poll(() => results.getByRole('rowheader', { name: 'Integration', exact: true }).evaluate(header => {
+    const word = document.createRange();
+    word.selectNodeContents(header);
+    return word.getClientRects().length;
+  })).toBe(1);
+  await enlarge('');
   await results.getByRole('button', { name: 'Plot', exact: true }).click();
   for (const control of playing) await expect(control).toBeVisible();
 });

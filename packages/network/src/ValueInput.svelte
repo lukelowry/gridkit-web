@@ -1,11 +1,11 @@
-<script lang="ts" generics="T extends string | number">
+<script lang="ts">
   import { errorMessage } from 'ui';
 
   let { label, value, parse, placeholder, onchange }: {
-    label: string; value: T | undefined; parse: (text: string) => T;
+    label: string; value: number | undefined; parse: (text: string) => number;
     /** What an empty field stands for. */
     placeholder: string;
-    onchange: (value: T | undefined) => void;
+    onchange: (value: number | undefined) => void;
   } = $props();
   const key = $props.id();
   /** Why what is typed cannot be kept. */

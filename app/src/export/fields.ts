@@ -38,5 +38,5 @@ export const exportFields = {
   exportHeight: num('', 'Height', 1080, 16, 8192, 1, 'px'),
   exportFraming: choice('', 'Framing', ['shown', 'fit'], 'shown', { fit: 'Fit all', shown: 'As shown' }),
   exportText: choice('', 'Text size', ['1', '1.25', '1.5', '2'], '1', { 1: '100%', 1.25: '125%', 1.5: '150%', 2: '200%' }),
-  exportPlot: bool('', 'Include monitor plot', true),
+  exportPlot: bool('', 'Plot', true),
 };

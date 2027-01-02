@@ -4,6 +4,7 @@
   import { getAbortSignal, onMount } from 'svelte';
   import { themeColors } from 'ui';
   import LengthInput from 'ui/LengthInput.svelte';
+  import PropertyRow from 'ui/PropertyRow.svelte';
   import { changed, type Change, type SymbolStyle } from './styles.js';
   import ValueInput from './ValueInput.svelte';
   import { parse } from './values.js';
@@ -23,13 +24,13 @@
     fault = causes.map(cause => reasonOf(cause)).join(' ');
     refused = causes.some(cause => (cause as Partial<LatkitError> | null)?.code === 'invalid');
   }
-  const { ground } = themeColors({ ground: '--color-surface-1' });
+  const { ground, color } = themeColors({ ground: '--color-fill', color: '--color-primary-text' });
   /** Each path once, side by side, on the ground of the fields beside them. */
   const preview = $derived.by((): Scene => {
     const { paths, stroke } = trial, each = paths.map((_, index) => index);
     return { space: { plane: { grid: 'off' } }, ease: 0, controls: 'none', theme: { background: ground },
       tables: { Symbols: { fields: { x: each, index: each } } },
-      marks: [{ vertices: 'Symbols', position: ['$x', 0], radius: 10, color: '#377da6', marker: { symbol: { paths, index: '$index', ...stroke !== undefined && { stroke } } } }] };
+      marks: [{ vertices: 'Symbols', position: ['$x', 0], radius: 10, color, marker: { symbol: { paths, index: '$index', ...stroke !== undefined && { stroke } } } }] };
   });
   onMount(() => {
     const life = new AbortController();
@@ -63,20 +64,20 @@
 
 <div class="property-row"><span>Preview</span><canvas bind:this={canvas} aria-label={name + ' preview'}></canvas></div>
 {#if fault}<span role="status" {id}>{fault}</span>{/if}
-<label class="property-row">SVG paths <textarea aria-label={name + ' SVG paths, one per line'} value={trial.paths.join('\n')}
+<PropertyRow label="SVG paths"><textarea aria-label={name + ' SVG paths, one per line'} value={trial.paths.join('\n')}
   aria-invalid={refused || undefined} aria-describedby={fault ? id : undefined}
   onchange={({ currentTarget: input }) => {
     const paths = input.value.split('\n').map(path => path.trim()).filter(Boolean);
     if (paths.length) change({ paths }); else input.value = trial.paths.join('\n');
-  }}></textarea></label>
-<label class="property-row">Path index <ValueInput label={name + ' path index'} value={trial.index} parse={parse.index} placeholder="0"
-  onchange={index => change({ index })} /></label>
-<label class="property-row">Outline <input aria-label={name + ' outline'} type="checkbox" checked={trial.stroke !== undefined}
-  onchange={({ currentTarget }) => change({ stroke: currentTarget.checked ? 1 : undefined })} /></label>
+  }}></textarea></PropertyRow>
+<PropertyRow label="Path index"><ValueInput label={name + ' path index'} value={trial.index} parse={parse.index} placeholder="0"
+  onchange={index => change({ index })} /></PropertyRow>
+<PropertyRow label="Outline"><input aria-label={name + ' outline'} type="checkbox" checked={trial.stroke !== undefined}
+  onchange={({ currentTarget }) => change({ stroke: currentTarget.checked ? 1 : undefined })} /></PropertyRow>
 {#if trial.stroke !== undefined}
-  <div class="property-row"><span>Stroke width</span><LengthInput label={name + ' stroke width'} min={Number.MIN_VALUE} value={trial.stroke} onchange={stroke => change({ stroke })} /></div>
+  <PropertyRow label="Stroke width"><LengthInput label={name + ' stroke width'} min={Number.MIN_VALUE} value={trial.stroke} onchange={stroke => change({ stroke })} /></PropertyRow>
 {/if}
 
 <style>
-  canvas { width: 100%; height: 3rem; border: 1px solid var(--color-divider); border-radius: var(--radius-md); }
+  canvas { width: 100%; height: 3rem; border: 1px solid var(--color-outline); border-radius: var(--radius-md); background: var(--color-fill); }
 </style>

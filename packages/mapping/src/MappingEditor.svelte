@@ -85,7 +85,7 @@
 
 {#snippet choices(selected: Palette, close: () => void)}
   {#snippet choice(map: Palette, checked: boolean, label = paletteLabel(map))}
-    <label class="c-action"><input type="radio" name={id + '-colormap'} {checked} onchange={() => paint(map, close)} /><span class="c-action__label">{label}</span><i class="c-ramp swatch" style:background={css(map)}></i></label>
+    <label class="c-action"><input type="radio" name={id + '-colormap'} {checked} onchange={() => paint(map, close)} /><span class="c-action__label">{label}</span><i class="c-ramp" style:background={css(map)}></i></label>
   {/snippet}
   <div class="c-choice-group">
     {#if !series}

@@ -4,7 +4,7 @@ import { small, completedRun } from './fixtures/completed-run.js';
 import { caseCommand, json, openFiles, closeMappings, editMapping, mappingPicker, openCurve, monitorSignals, openDock, plotScale, plotSignal, showSection, showTable, runCase } from './app.js';
 
 async function accessible(page: Page, surface: string) {
-  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   expect.soft(result.violations.map(issue => ({ rule: issue.id, impact: issue.impact, elements: issue.nodes.map(node => ({ target: node.target, reason: node.failureSummary })) })), surface).toEqual([]);
 }
 
@@ -162,6 +162,44 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await accessible(page, 'Image export');
     await dialog.getByRole('tab', { name: 'Video', exact: true }).click();
     await accessible(page, 'Video export');
+  });
+}
+
+for (const forcedColors of ['none', 'active'] as const) {
+  test('a selected row and its focus can be seen with forced colors ' + forcedColors, async ({ page }) => {
+    await page.emulateMedia({ forcedColors, reducedMotion: 'reduce' });
+    await page.goto('/');
+    await openFiles(page, json('example.case.msgpack', small));
+    await showTable(page, 'Parameters');
+    const grid = page.getByRole('grid', { name: 'Bus', exact: true });
+    const row = grid.getByRole('row').filter({ has: page.getByRole('gridcell', { name: 'North', exact: true }) });
+    /** The contrast between the lightest and the darkest pixel drawn in part of the page. */
+    const contrast = async (clip: { x: number; y: number; width: number; height: number }) => page.evaluate(async png => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(png), byte => byte.charCodeAt(0))]));
+      const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height), luminance: number[] = [];
+      const linear = (value: number) => value <= 10 ? value / 3294.6 : ((value / 255 + 0.055) / 1.055) ** 2.4;
+      for (let i = 0; i < data.length; i += 4) luminance.push(0.2126 * linear(data[i]!) + 0.7152 * linear(data[i + 1]!) + 0.0722 * linear(data[i + 2]!));
+      return (Math.max(...luminance) + 0.05) / (Math.min(...luminance) + 0.05);
+    }, (await page.screenshot({ clip })).toString('base64'));
+    /** What a cell says, clear of the edges of its line. */
+    const text = (cell: number) => row.getByRole('gridcell').nth(cell).evaluate(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node.querySelector('span')!);
+      const { x, y, width, height } = range.getBoundingClientRect();
+      return { x: x + 1, y: y + 1, width: width - 2, height: height - 2 };
+    });
+    await row.click();
+    await expect(row).toHaveAttribute('aria-selected', 'true');
+    for (const cell of [0, 1]) expect.soft(await contrast(await text(cell)), `cell ${cell} under the pointer`).toBeGreaterThan(4.5);
+    await page.mouse.move(0, 0);
+    for (const cell of [0, 1]) expect.soft(await contrast(await text(cell)), `cell ${cell}`).toBeGreaterThan(4.5);
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(grid).toBeFocused();
+    const { x, y, height } = (await row.boundingBox())!;
+    expect(await contrast({ x: x + 1, y: y + height / 4, width: 6, height: height / 2 }), 'focus').toBeGreaterThan(3);
   });
 }
 

@@ -2,18 +2,18 @@ import {
   grouped, measureOf, measureUnit, monitorOf, sampledName, signalLabel, spreadOf, type OpenCase, type OpenState, type SampledField,
 } from 'case';
 import { targetKey, type FieldInfo, type Partition, type WantedOutput } from 'formats';
-import { checkMapping, defaultMapping, fieldOfMapping, type Mapping, type MappingGroup, type MappingRow, type SignalValues } from 'mapping';
+import { checkMapping, defaultMapping, drawn, fieldOfMapping, rampCss, type Mapping, type MappingGroup, type MappingRow, type SignalValues } from 'mapping';
 import type { Appearance } from 'preferences';
 import type { RunSession } from 'run';
 import { draw, type Beside, type Drawing } from './drawing.js';
-import { onEarth, type NetworkPreferences } from './fields.js';
+import { onEarth, type ColorSetting, type NetworkPreferences } from './fields.js';
 import { geographyOptions, type MapStyle } from './geography.js';
 import { drawnBy, inherited, readable, signalsBy, stated, type Mappings, type Recorded } from './mappings.js';
 import { markNames, marks, marksOf, tableOfMark, targetsOf, type Mark } from './marks.js';
 import { membershipOf, partitioned } from './partition.js';
-import { labelOf, propertiesOf, type NetworkProperty } from './properties.js';
+import { colorOf, labelOf, propertiesOf, type NetworkProperty } from './properties.js';
 import type { NetworkSite } from './site.js';
-import { networkLook } from './theme.js';
+import { networkLook, outOfService } from './theme.js';
 
 /** What the network is drawn from. Each function answers what holds now. */
 export interface NetworkInput {
@@ -28,6 +28,9 @@ export interface NetworkInput {
   /** The outputs the next run records, by target. */
   monitored(): ReadonlyMap<string, ReadonlySet<string>>;
 }
+
+/** What draws in each color setting, set or not, and in each mark: a CSS color, or a gradient of those its elements are mapped to. */
+export type NetworkColors = Readonly<Record<ColorSetting | Mark, string>>;
 
 /** How a case is drawn: what its buses and branches are mapped by, and the scene that makes. */
 export class Network {
@@ -98,6 +101,23 @@ export class Network {
     const { [mark]: _, ...others } = this.#own;
     this.#own = others;
   }
+
+  readonly colors = $derived.by((): NetworkColors => {
+    const { look, map } = this, { theme } = look, v = this.input.preferences.value;
+    const of = (mark: Mark) => {
+      const mapping = this.groups.find(({ id }) => id === mark)?.rows.find(({ property }) => property === colorOf)?.mapping;
+      return mapping?.kind === 'colormap' ? rampCss(drawn(mapping.palette, look)) : undefined;
+    };
+    const buses = of('buses') ?? theme.vertex!.color!;
+    return {
+      networkBackground: look.background, networkLandColor: theme.earth!.ground!, networkMapColor: theme.line!.color!, networkTextColor: theme.text!.color!,
+      networkGridColor: theme.grid!.color!, networkOceanColor: look.ocean, flowColor: theme.flow!.color!,
+      outOfServiceColor: outOfService(v, look, v.networkOcean && !!(map?.land || map?.water)),
+      hoverColor: theme.focus!.hover!, selectionColor: theme.focus!.selected!,
+      // A branch without a color of its own goes from one of its buses' to the other's.
+      buses, branches: of('branches') ?? theme.edge!.color ?? buses,
+    };
+  });
 
   readonly #values = $derived.by((): Readonly<Record<Mark, SignalValues>> => {
     const { opened } = this, { document } = opened, state = this.input.state(), run = this.input.run(), { baseHz } = document.details;

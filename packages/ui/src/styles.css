@@ -76,6 +76,9 @@
   --color-warning: oklch(43% 0.085 80);
   /* A mark rather than text, and red in both themes. */
   --color-failure: oklch(58% 0.21 25);
+  /* Parts a color on show from a ground like it. */
+  --ramp-edge: inset 0 0 0 1px color-mix(in oklch, var(--color-text-1) 18%, transparent);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --focus-width: 2px;
   --focus-ring: var(--focus-width) solid var(--color-focus);
   /* How much of a control shows while it cannot be used. */
@@ -157,7 +160,6 @@ input, textarea { min-width: 0; width: 100%; caret-color: var(--color-focus); }
 textarea { display: block; resize: vertical; padding-block: var(--spacing-compact); line-height: 1.5; }
 input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; min-height: 0; margin: 0; flex: none; accent-color: var(--color-primary-text); }
 input[type="range"] { border: 0; padding-inline: 0; background: none; accent-color: var(--color-primary-text); }
-input[type="color"] { width: var(--control-height); height: var(--control-height); padding: var(--spacing-2xs); flex: none; }
 input[type="number"], dd { font-variant-numeric: tabular-nums; }
 /* Keep the entire ring inside controls, including at a scrolling or dock edge. */
 :focus-visible { outline: var(--focus-width) solid var(--color-focus); outline-offset: calc(-1 * var(--focus-width)); }
@@ -269,7 +271,8 @@ label.c-action > input { margin: 0; }
 .c-table :is(th, td) { padding: var(--spacing-xs) 0; font-weight: inherit; text-align: start; white-space: nowrap; }
 .c-table :is(thead, caption) { color: var(--color-text-3); font: var(--type-caption); }
 /* A colormap as a view draws it: a preview, a palette choice, or a scale. */
-.c-ramp { display: block; height: 10px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-text-1) 18%, transparent); forced-color-adjust: none; }
+.c-ramp { display: block; height: 10px; border-radius: var(--radius-sm); box-shadow: var(--ramp-edge); forced-color-adjust: none; }
+.c-action > .c-ramp { flex: none; width: 56px; }
 /* Its tint reaches past its text, which lines up with what is around it. */
 .c-details > summary { display: flex; align-items: center; gap: var(--spacing-compact); cursor: pointer; font: var(--type-label); min-height: var(--control-height); list-style: none;
   margin-inline: calc(-1 * var(--spacing-xs)); padding-inline: var(--spacing-xs); border-radius: var(--radius-md); }
@@ -296,18 +299,14 @@ input::placeholder, textarea::placeholder { color: var(--color-text-3); opacity:
   content: ''; flex: none; inline-size: 6px; block-size: 6px; margin-inline: auto 2px;
   border: solid var(--color-text-3); border-width: 0 1.5px 1.5px 0; rotate: 45deg; translate: 0 -2px;
 }
-.c-color-field { display: flex; align-items: center; gap: var(--spacing-compact); min-width: 0; }
-.c-color-field > input:not([type="color"]) { flex: 1; }
 .view-area { min-height: 0; min-width: 0; flex: 1; position: relative; }
 .view-pane { height: 100%; }
 /* A message over a view: why it is empty, or that it cannot draw. */
 .view-message { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--spacing-md); padding: var(--spacing-xl); color: var(--color-text-3); }
 .view-message p { margin: 0; }
-.view-message details { max-width: 40ch; overflow-wrap: anywhere; font: var(--type-caption); }
 h2, h3 { margin: 0; font: var(--type-label); font-weight: var(--weight-emphasis); color: var(--color-text-1); }
-form { max-width: 560px; }
 fieldset { display: grid; gap: calc(var(--spacing-lg) + var(--spacing-xs)); min-width: 0; margin: 0; padding: 0; border: 0; }
-label, .property-label { display: block; font: var(--type-label); }
+label { display: block; font: var(--type-label); }
 .field-unit { margin-inline-start: var(--spacing-xs); color: var(--color-text-3); font: var(--type-caption); line-height: inherit; }
 dt { color: var(--color-text-3); overflow-wrap: anywhere; }
 dd { margin: 0; overflow-wrap: anywhere; }
@@ -321,9 +320,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
     --text-sm: 0.875rem;
     --text-xs: 0.875rem;
   }
-}
-@media (prefers-contrast: more) {
-  :root { --color-border: var(--color-text-3); --color-outline: var(--color-text-3); --focus-width: 3px; }
 }
 
 .property-layout { display: grid; flex: 1; grid-template-columns: 11.5rem minmax(0, 1fr); width: 100%; min-height: 0; font: var(--type-compact); }
@@ -342,16 +338,14 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* A label and its value, which every list lines up in columns of its own. However narrow the row or large the text, the label keeps half. */
 .property-row { position: relative; display: grid; grid-template-columns: var(--property-columns, minmax(0, 1fr) min(13rem, 50%)); align-items: center; gap: 0 var(--spacing-md);
   min-height: calc(var(--control-height) + var(--spacing-xs)); padding-block: var(--spacing-2xs); font: var(--type-compact); }
-.property-row :is(label, .property-label) { font: inherit; }
-.property-row > :is(input, select, textarea, small, .c-field) { grid-column: 2; }
-.property-row :is(input:not([type="checkbox"], [type="color"]), select, textarea, .c-select) { min-width: 0; width: 100%; }
-.property-row input[type="checkbox"] { justify-self: start; }
 .property-control { display: grid; gap: var(--spacing-xs); min-width: 0; }
+.property-row select { width: 100%; }
+.property-control > input[type="checkbox"] { justify-self: start; }
 [aria-invalid="true"], .c-field:has([aria-invalid="true"]) { border-color: var(--color-error); }
 @media (max-width: 767px) {
   .property-layout { display: flex; flex-direction: column; }
   .property-list { flex: 1; min-height: 0; }
-  .property-row > label { text-wrap: balance; }
+  .property-label { text-wrap: balance; }
 }
 @media (forced-colors: active) {
   /* The browser forces the page's colors but not the canvases', which draw from these. */

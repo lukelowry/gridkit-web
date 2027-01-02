@@ -2,7 +2,7 @@ import { dataset, defaultBand, deviates, measuredOutput, measureOf, sampledName,
 import { nominalVoltage, type CaseDocument, type Partition } from 'formats';
 import { field, when, type Expr, type ExprNode, type LatkitError, type Mark as SceneMark, type Reach, type Scene } from 'latkit';
 import { categoryNames, expression, extentOf } from 'mapping';
-import { controlsOf, legible, resolveControls, rgbOf, type RendererSettings } from 'renderer';
+import { controlsOf, resolveControls, type RendererSettings } from 'renderer';
 import { switchingName, switchingTable } from 'run';
 import { recordedField } from 'solver';
 import { classOf } from './classes.js';
@@ -13,7 +13,7 @@ import { ends, marks, tableOfMark, type Mark } from './marks.js';
 import { partitioned } from './partition.js';
 import { labelOf, propertiesOf, type NetworkProperty } from './properties.js';
 import { earthOf, planeOf, type NetworkSite } from './site.js';
-import { fittedSizes, type NetworkLook } from './theme.js';
+import { fittedSizes, outOfService, readableOn, type NetworkLook } from './theme.js';
 
 /** The fields read of each mark's elements, in the order they are written: a branch names its buses. */
 export type Columns = ReadonlyMap<Mark, ReadonlySet<string>>;
@@ -80,11 +80,8 @@ export function draw(drawn: Drawn, { recorded, switching = false, geography }: B
   const { document, state, partition, mapped, settings: v, look, site, motion, earth, map, spread } = drawn, { theme } = look;
   const { baseHz } = document.details, reduce = motion === 'reduce';
   const layers = map && geography?.url === map.url ? geographyLayers(geography, map, v.networkOcean) : [];
-  // Where a map fills its land, the earth's ground is the ocean, and the land takes the ground's color. All that the case draws reads
-  // on each, and on the view's background.
-  const land = theme.earth?.ground, ocean = layers.some(({ kind }) => kind !== 'lines') ? look.ocean : undefined;
-  const grounds = [look.background, land, ocean].filter(color => color !== undefined), readable = (color: string) => legible([color], grounds, look.contrast)[0]!;
-  const outOfService = v.outOfServiceColor || `rgba(${(rgbOf(readable(look.line)) ?? [128, 128, 128]).join(',')},0.7)`;
+  // Where a map fills its land, the earth's ground is the ocean, and the land takes the ground's color.
+  const land = theme.earth?.ground, filled = layers.some(({ kind }) => kind !== 'lines');
 
   const caseColumns = new Map<Mark, Set<string>>(), stateColumns = new Map<Mark, Set<string>>(), memberships = new Set<string>();
   const categories: Drawing['categories'][number][] = [];
@@ -164,7 +161,7 @@ export function draw(drawn: Drawn, { recorded, switching = false, geography }: B
     if (switching && mark === 'branches') {
       const open = field('inService').from([switchingName, switchingTable]).step().fallback(1).gt(0).not();
       const unless = (still: ExprNode, value: unknown) => when(open).then(still).otherwise(value as ExprNode);
-      options.color = unless(outOfService, options.color ?? null);
+      options.color = unless(outOfService(v, look, filled), options.color ?? null);
       if (options.flow !== undefined) options.flow = unless(0, options.flow);
       if (options.glow) options.glow = { ...glow(), opacity: unless(0, glow().opacity ?? 0.25) };
     }
@@ -185,8 +182,8 @@ export function draw(drawn: Drawn, { recorded, switching = false, geography }: B
     space: earth ? { earth: { grid: v.networkGrid ? 'lines' : 'off', atmosphere: v.networkAtmosphere, ...siteEarth, projection } }
       : { plane: { grid: v.networkGrid ? { lines: { step: 10 } } : 'off', ...planeOf(site), y: v.planeY } },
     marks: [...under, ...own.map(markOf)],
-    theme: { ...theme, ...ocean !== undefined && { earth: { ...theme.earth, ground: ocean }, area: { ...theme.area, ...land && { color: land } } },
-      missing: readable(theme.missing!), contrast: look.contrast },
+    theme: { ...theme, ...filled && { earth: { ...theme.earth, ground: look.ocean }, area: { ...theme.area, ...land && { color: land } } },
+      missing: readableOn(look, filled)(theme.missing!), contrast: look.contrast },
     // Only the buses a case does not place are laid out.
     layout: site.layout ?? (spread.placed ? 'none' : 'stress'),
     ...site.title !== undefined && { title: site.title },
